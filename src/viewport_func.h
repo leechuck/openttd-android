@@ -31,6 +31,8 @@ void VpCancelPlaceSizing();
 bool VpHoldPlaceSizing();
 bool IsPlaceSizingHeld();
 void VpConfirmPlaceSizing();
+bool IsPlacePointHeld();
+Point GetToolPoint();
 std::optional<Money> VpEstimatePlaceSizing();
 void UpdateViewportPosition(Window *w, uint32_t delta_ms);
 

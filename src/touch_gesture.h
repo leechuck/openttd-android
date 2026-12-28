@@ -48,6 +48,8 @@ public:
 	virtual void EndLongPress() = 0;
 	/** The finger was held still with a tool selected; it now only aims. */
 	virtual void StartAiming(float x, float y) = 0;
+	/** The finger starts to move the highlight of a tool. */
+	virtual void BeginAim() {}
 	/** Start scrolling the map at this position. */
 	virtual void BeginPan(float x, float y) = 0;
 	/** Scroll the map; it follows the finger(s). */

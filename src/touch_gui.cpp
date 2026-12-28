@@ -199,6 +199,11 @@ void GameTouchHost::Hover(float x, float y)
 	this->MoveCursor(x, y);
 }
 
+void GameTouchHost::BeginAim()
+{
+	if (IsPlacePointHeld()) VpCancelPlaceSizing(); // Choose another place.
+}
+
 void GameTouchHost::Press(float x, float y)
 {
 	Point pt = SnapToTarget(x, y);
@@ -217,7 +222,7 @@ void GameTouchHost::Drag(float x, float y)
 void GameTouchHost::Release()
 {
 	/* Fingers are not precise: show what was drawn and what it costs, before building it. */
-	if (UsePhoneInterface() && !_touch.estimate && !IsPlaceSizingHeld() && VpHoldPlaceSizing()) {
+	if (UsePhoneInterface() && !_touch.estimate && (IsPlacePointHeld() || (!IsPlaceSizingHeld() && VpHoldPlaceSizing()))) {
 		_touch.price = VpEstimatePlaceSizing();
 	}
 	this->FinishPress();
@@ -240,12 +245,12 @@ void GameTouchHost::CancelPress()
 void GameTouchHost::Tap(float x, float y)
 {
 	Point pt = SnapToTarget(x, y);
-	if (IsPlaceSizingHeld() && FindWindowFromPt(pt.x, pt.y) == GetMainWindow()) {
+	if (IsPlaceSizingHeld() && !IsPlacePointHeld() && FindWindowFromPt(pt.x, pt.y) == GetMainWindow()) {
 		VpCancelPlaceSizing();
 		return;
 	}
 	this->Press(x, y);
-	this->FinishPress();
+	this->Release();
 }
 
 void GameTouchHost::GrabWindow(float x, float y)
@@ -288,6 +293,7 @@ void GameTouchHost::EndLongPress()
 
 void GameTouchHost::StartAiming(float x, float y)
 {
+	this->BeginAim();
 	Buzz();
 	this->MoveCursor(x, y);
 }

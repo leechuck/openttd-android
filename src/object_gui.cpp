@@ -335,6 +335,12 @@ public:
 		return ObjectClass::Get(_object_gui.sel_class)->GetSpec(_object_gui.sel_type)->size != OBJECT_SIZE_1X1;
 	}
 
+	/** @copydoc Window::BuildsAtPoint */
+	bool BuildsAtPoint() const override
+	{
+		return this->IsPointPlacement();
+	}
+
 	void OnPlaceObject([[maybe_unused]] Point pt, TileIndex tile) override
 	{
 		const ObjectSpec *spec = ObjectClass::Get(_object_gui.sel_class)->GetSpec(_object_gui.sel_type);

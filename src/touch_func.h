@@ -52,6 +52,7 @@ public:
 	TouchTarget Classify(float x, float y) override;
 	void Tap(float x, float y) override;
 	void Hover(float x, float y) override;
+	void BeginAim() override;
 	void Press(float x, float y) override;
 	void Drag(float x, float y) override;
 	void Release() override;

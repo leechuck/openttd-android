@@ -813,6 +813,13 @@ public:
 	virtual bool IsPointPlacement() const;
 
 	/**
+	 * Whether the current tool builds something directly in #OnPlaceObject, without drawing an area first.
+	 * With the phone interface the player confirms that before it is built.
+	 * @return True iff #OnPlaceObject builds something.
+	 */
+	virtual bool BuildsAtPoint() const { return false; }
+
+	/**
 	 * The user clicked on a vehicle while HT_VEHICLE has been set.
 	 * @param v clicked vehicle
 	 * @return true if the click is handled, false if it is ignored

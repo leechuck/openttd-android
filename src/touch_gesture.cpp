@@ -150,6 +150,7 @@ void TouchGestures::Move(int64_t id, float x, float y, uint32_t now)
 
 				case TouchTarget::PointTool:
 					this->state = State::Aiming;
+					this->host.BeginAim();
 					this->host.Hover(x, y);
 					break;
 

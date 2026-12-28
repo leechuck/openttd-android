@@ -699,6 +699,12 @@ public:
 		this->vscroll->SetCapacityFromWidget(this, WID_DPI_MATRIX_WIDGET);
 	}
 
+	/** @copydoc Window::BuildsAtPoint */
+	bool BuildsAtPoint() const override
+	{
+		return true;
+	}
+
 	void OnPlaceObject([[maybe_unused]] Point pt, TileIndex tile) override
 	{
 		bool success = true;
@@ -725,7 +731,7 @@ public:
 		}
 
 		/* If an industry has been built, just reset the cursor and the system */
-		if (success && !_settings_client.gui.persistent_buildingtools) ResetObjectToPlace();
+		if (success && !_shift_pressed && !_settings_client.gui.persistent_buildingtools) ResetObjectToPlace();
 	}
 
 	const IntervalTimer<TimerWindow> update_interval = {std::chrono::seconds(3), [this](auto) {

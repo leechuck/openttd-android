@@ -192,6 +192,22 @@ struct BuildDocksToolbarWindow : Window {
 		this->last_clicked_widget = widget;
 	}
 
+	/** @copydoc Window::BuildsAtPoint */
+	bool BuildsAtPoint() const override
+	{
+		switch (this->last_clicked_widget) {
+			case WID_DT_LOCK:
+			case WID_DT_DEPOT:
+			case WID_DT_STATION:
+			case WID_DT_BUOY:
+			case WID_DT_BUILD_AQUEDUCT:
+				return true;
+
+			default:
+				return false;
+		}
+	}
+
 	void OnPlaceObject([[maybe_unused]] Point pt, TileIndex tile) override
 	{
 		switch (this->last_clicked_widget) {

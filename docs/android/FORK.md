@@ -9,7 +9,7 @@ has, with nothing new in savegames or in what is sent to servers.
 ## Playing with the fingers
 
 Touching something uses it, instead of moving a cursor. Drag to scroll, use two fingers to zoom, hold to get an explanation.
-When building, the plan is shown first with its price, and is only built after confirming. The gestures are listed in
+Whatever you build or demolish on the map, by a tap or by dragging, is shown first with its price, and only happens after pressing *Build*. The gestures are listed in
 [os/android/README.md](../../os/android/README.md). The trackpad mode of the original app is still there, in the app settings.
 
 ## 3D view and phone interface

@@ -1994,7 +1994,7 @@ static void HandlePlacePresize()
 	Window *w = _thd.GetCallbackWnd();
 	if (w == nullptr) return;
 
-	Point pt = GetTileBelowCursor();
+	Point pt = GetToolPoint();
 	if (pt.x == -1) {
 		_thd.selend.x = -1;
 		return;

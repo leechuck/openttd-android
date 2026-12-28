@@ -1325,6 +1325,12 @@ public:
 		if (road_pending) UpdateNearestTownForRoadTiles(false);
 	}
 
+	/** @copydoc Window::BuildsAtPoint */
+	bool BuildsAtPoint() const override
+	{
+		return true;
+	}
+
 	void OnPlaceObject([[maybe_unused]] Point pt, TileIndex tile) override
 	{
 		this->ExecuteFoundTownCommand(tile, false, STR_ERROR_CAN_T_FOUND_TOWN_HERE, CcFoundTown);
@@ -1811,6 +1817,12 @@ struct BuildHouseWindow : public PickerWindow {
 	bool IsPointPlacement() const override
 	{
 		return !HouseSpec::Get(HousePickerCallbacks::sel_type)->building_flags.Test(BuildingFlag::Size1x1);
+	}
+
+	/** @copydoc Window::BuildsAtPoint */
+	bool BuildsAtPoint() const override
+	{
+		return this->IsPointPlacement();
 	}
 
 	void OnPlaceObject([[maybe_unused]] Point pt, TileIndex tile) override

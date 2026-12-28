@@ -63,6 +63,7 @@
 #include "stdafx.h"
 #include "core/backup_type.hpp"
 #include "gui.h"
+#include "touch_func.h"
 #include "landscape.h"
 #include "viewport_func.h"
 #include "view3d.h"
@@ -2610,14 +2611,29 @@ static bool CheckClickOnLandscape(const Viewport &vp, int x, int y)
 	return true;
 }
 
-static void PlaceObject()
+static std::optional<Point> _held_place_point; ///< Where something is to be built once that is confirmed.
+
+/** Whether a place was chosen for something, which is to be confirmed or cancelled. */
+bool IsPlacePointHeld()
 {
-	Point pt;
-	Window *w;
+	return _held_place_point.has_value();
+}
 
-	pt = GetTileBelowCursor();
-	if (pt.x == -1) return;
+/**
+ * Get where the selected tool points to.
+ * @return The place that waits for being confirmed, or else the place below the cursor.
+ */
+Point GetToolPoint()
+{
+	return _held_place_point.has_value() ? *_held_place_point : GetTileBelowCursor();
+}
 
+/**
+ * Use the selected tool.
+ * @param pt Where to use it.
+ */
+static void PlaceObjectAt(Point pt)
+{
 	if ((_thd.place_mode & HT_DRAG_MASK) == HT_POINT) {
 		pt.x += TILE_SIZE / 2;
 		pt.y += TILE_SIZE / 2;
@@ -2626,8 +2642,23 @@ static void PlaceObject()
 	_tile_fract_coords.x = pt.x & TILE_UNIT_MASK;
 	_tile_fract_coords.y = pt.y & TILE_UNIT_MASK;
 
-	w = _thd.GetCallbackWnd();
+	Window *w = _thd.GetCallbackWnd();
 	if (w != nullptr) w->OnPlaceObject(pt, TileVirtXY(pt.x, pt.y));
+}
+
+static void PlaceObject()
+{
+	Point pt = GetTileBelowCursor();
+	if (pt.x == -1) return;
+
+	/* It is easy to touch the map by accident: show where it will be, and only build it after confirming. */
+	const Window *w = _thd.GetCallbackWnd();
+	if (UsePhoneInterface() && !_touch.estimate && w != nullptr && w->BuildsAtPoint()) {
+		_held_place_point = pt;
+		return;
+	}
+
+	PlaceObjectAt(pt);
 }
 
 
@@ -2856,7 +2887,7 @@ void UpdateTileSelection()
 			new_drawstyle = _thd.next_drawstyle;
 		}
 	} else if ((_thd.place_mode & HT_DRAG_MASK) != HT_NONE) {
-		Point pt = GetTileBelowCursor();
+		Point pt = GetToolPoint();
 		x1 = pt.x;
 		y1 = pt.y;
 		if (x1 != -1) {
@@ -3637,6 +3668,7 @@ static void RestoreToolAfterSizing()
 void VpCancelPlaceSizing()
 {
 	_place_sizing_held = false;
+	_held_place_point.reset();
 	if (_special_mouse_mode == SpecialMouseMode::Sizing) RestoreToolAfterSizing();
 }
 
@@ -3654,7 +3686,7 @@ bool VpHoldPlaceSizing()
 /** Whether something was drawn that is to be confirmed or cancelled. */
 bool IsPlaceSizingHeld()
 {
-	return _place_sizing_held && _special_mouse_mode == SpecialMouseMode::Sizing;
+	return IsPlacePointHeld() || (_place_sizing_held && _special_mouse_mode == SpecialMouseMode::Sizing);
 }
 
 /** Tell the window of the tool that drawing is finished. */
@@ -3667,6 +3699,12 @@ static void FinishPlaceSizing(Window *w)
 void VpConfirmPlaceSizing()
 {
 	if (!IsPlaceSizingHeld()) return;
+	if (_held_place_point.has_value()) {
+		Point pt = *_held_place_point;
+		_held_place_point.reset();
+		PlaceObjectAt(pt);
+		return;
+	}
 	_place_sizing_held = false;
 	Window *w = _thd.GetCallbackWnd();
 	if (w == nullptr) {
@@ -3683,6 +3721,14 @@ void VpConfirmPlaceSizing()
  */
 std::optional<Money> VpEstimatePlaceSizing()
 {
+	if (_held_place_point.has_value()) {
+		std::optional<Money> cost;
+		AutoRestoreBackup shift(_shift_pressed, true);
+		AutoRestoreBackup capture(_estimate_capture, &cost);
+		PlaceObjectAt(*_held_place_point);
+		return cost;
+	}
+
 	Window *w = _thd.GetCallbackWnd();
 	if (_special_mouse_mode != SpecialMouseMode::Sizing || w == nullptr || _thd.selend.x == -1) return std::nullopt;
 
@@ -3699,6 +3745,9 @@ std::optional<Money> VpEstimatePlaceSizing()
 		case DDSP_LOWER_AND_LEVEL_AREA:
 		case DDSP_LEVEL_AREA:
 		case DDSP_PLANT_TREES:
+		case DDSP_BUILD_STATION:
+		case DDSP_BUILD_BUSSTOP:
+		case DDSP_BUILD_TRUCKSTOP:
 			break;
 
 		default:
@@ -3784,6 +3833,8 @@ void SetObjectToPlaceWnd(CursorID icon, PaletteID pal, HighLightStyle mode, Wind
  */
 void SetObjectToPlace(CursorID icon, PaletteID pal, HighLightStyle mode, WindowClass window_class, WindowNumber window_num)
 {
+	_held_place_point.reset();
+
 	if (_thd.window_class != WindowClass::Invalid) {
 		/* Undo clicking on button and drag & drop */
 		Window *w = _thd.GetCallbackWnd();

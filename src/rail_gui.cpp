@@ -711,6 +711,13 @@ struct BuildRailToolbarWindow : Window {
 		}
 	}
 
+	/** @copydoc Window::BuildsAtPoint */
+	bool BuildsAtPoint() const override
+	{
+		/* Waypoints draw an area first. */
+		return this->last_user_action != WID_RAT_BUILD_WAYPOINT && this->IsPointPlacement();
+	}
+
 	void OnPlaceObject([[maybe_unused]] Point pt, TileIndex tile) override
 	{
 		switch (this->last_user_action) {

@@ -11,7 +11,7 @@ desktop interface is kept; input is designed around a mouse:
 |--------------------------------------|----------------------------------------|
 | Tap                                  | Click                                  |
 | Drag                                 | Scroll the map or a list, or move a window |
-| Drag with a building tool            | Build; put down a second finger to cancel |
+| Tap or drag with a building tool     | Show the plan and its price; press *Build* to build it, or *Cancel*. A second finger while dragging cancels |
 | Two fingers                          | Scroll and zoom, also while building   |
 | Hold                                 | Explain a button, or show what is on a tile |
 | Hold, then drag                      | Drag a vehicle in a depot or an entry in a list |
