@@ -62,8 +62,11 @@
 
 #include "stdafx.h"
 #include "core/backup_type.hpp"
+#include "gui.h"
 #include "landscape.h"
 #include "viewport_func.h"
+#include "view3d.h"
+#include "video/video_driver.hpp"
 #include "station_base.h"
 #include "station_func.h"
 #include "waypoint_base.h"
@@ -190,6 +193,8 @@ struct ViewportDrawer {
 static bool MarkViewportDirty(const Viewport &vp, int left, int top, int right, int bottom);
 
 static ViewportDrawer _vd;
+
+std::vector<CapturedSprite> *_sprite_capture = nullptr; ///< Where to put what a tile consists of, instead of drawing it.
 
 TileHighlightData _thd;
 static TileInfo _cur_ti;
@@ -434,6 +439,7 @@ Point TranslateXYToTileCoord(const Viewport &vp, int x, int y, bool clamp_to_map
 		Point pt = { -1, -1 };
 		return pt;
 	}
+	if (IsView3D(vp)) return View3DScreenToMap(x - vp.left, y - vp.top, clamp_to_map);
 
 	return InverseRemapCoords2(
 			ScaleByZoom(x - vp.left, vp.zoom) + vp.virtual_left,
@@ -486,10 +492,11 @@ Point GetTileZoomCenterWindow(bool in, Window * w)
  */
 void HandleZoomMessage(Window *w, const Viewport &vp, WidgetID widget_zoom_in, WidgetID widget_zoom_out)
 {
-	w->SetWidgetDisabledState(widget_zoom_in, vp.zoom <= _settings_client.gui.zoom_min);
+	bool is_3d = IsView3D(vp);
+	w->SetWidgetDisabledState(widget_zoom_in, !is_3d && vp.zoom <= _settings_client.gui.zoom_min);
 	w->SetWidgetDirty(widget_zoom_in);
 
-	w->SetWidgetDisabledState(widget_zoom_out, vp.zoom >= _settings_client.gui.zoom_max);
+	w->SetWidgetDisabledState(widget_zoom_out, !is_3d && vp.zoom >= _settings_client.gui.zoom_max);
 	w->SetWidgetDirty(widget_zoom_out);
 }
 
@@ -556,6 +563,8 @@ static void AddChildSpriteToFoundation(SpriteID image, PaletteID pal, const SubS
  */
 void DrawGroundSpriteAt(SpriteID image, PaletteID pal, int32_t x, int32_t y, int z, const SubSprite *sub, int extra_offs_x, int extra_offs_y)
 {
+	if (_sprite_capture != nullptr) return;
+
 	/* Switch to first foundation part, if no foundation was drawn */
 	if (_vd.foundation_part == FoundationPart::None) _vd.foundation_part = FoundationPart::Normal;
 
@@ -605,6 +614,8 @@ static FoundationPart GetNextFoundationPart(FoundationPart foundation_part)
  */
 void OffsetGroundSprite(int x, int y)
 {
+	if (_sprite_capture != nullptr) return;
+
 	/* Switch to next foundation part */
 	_vd.foundation_part = GetNextFoundationPart(_vd.foundation_part);
 
@@ -672,6 +683,11 @@ void AddSortableSpriteToDraw(SpriteID image, PaletteID pal, int x, int y, int z,
 	x += bounds.origin.x;
 	y += bounds.origin.y;
 	z += bounds.origin.z;
+
+	if (_sprite_capture != nullptr) {
+		_sprite_capture->push_back({image, pal, x, y, z, bounds.extent.x, bounds.extent.y, bounds.extent.z});
+		return;
+	}
 
 	/* make the sprites transparent with the right palette */
 	if (transparent) {
@@ -765,6 +781,8 @@ void AddSortableSpriteToDraw(SpriteID image, PaletteID pal, int x, int y, int z,
  */
 void StartSpriteCombine()
 {
+	if (_sprite_capture != nullptr) return;
+
 	assert(_vd.combine_sprites == SpriteCombineMode::None);
 	_vd.combine_sprites = SpriteCombineMode::Pending;
 }
@@ -775,6 +793,8 @@ void StartSpriteCombine()
  */
 void EndSpriteCombine()
 {
+	if (_sprite_capture != nullptr) return;
+
 	assert(_vd.combine_sprites != SpriteCombineMode::None);
 	_vd.combine_sprites = SpriteCombineMode::None;
 }
@@ -827,6 +847,7 @@ bool IsInsideRotatedRectangle(int x, int y)
 void AddChildSpriteScreen(SpriteID image, PaletteID pal, int x, int y, bool transparent, const SubSprite *sub, bool scale, bool relative)
 {
 	assert((image & SPRITE_MASK) < MAX_SPRITES);
+	if (_sprite_capture != nullptr) return;
 
 	/* If the ParentSprite was clipped by the viewport bounds, do not draw the ChildSprites either */
 	if (_vd.last_child == LAST_CHILD_NONE) return;
@@ -1017,6 +1038,19 @@ const Waypoint *_viewport_highlight_waypoint; ///< Currently selected waypoint f
 const Waypoint *_viewport_highlight_waypoint_rect; ///< Currently selected waypoint for rectangle highlight
 const Town *_viewport_highlight_town; ///< Currently selected town for coverage area highlight
 
+static std::map<TileIndex, bool> _planned_tiles; ///< The way of a suggested train, and with \c true what will be built.
+
+/**
+ * Show the way of a suggested train on the map.
+ * @param tiles The tiles, with whether something will be built there; empty to show nothing.
+ */
+void SetViewportPlannedTiles(std::map<TileIndex, bool> &&tiles)
+{
+	for (const auto &[tile, build] : _planned_tiles) MarkTileDirtyByTile(tile);
+	_planned_tiles = std::move(tiles);
+	for (const auto &[tile, build] : _planned_tiles) MarkTileDirtyByTile(tile);
+}
+
 /**
  * Get tile highlight type of coverage area for a given tile.
  * @param t Tile that is being drawn
@@ -1024,6 +1058,11 @@ const Town *_viewport_highlight_town; ///< Currently selected town for coverage 
  */
 static TileHighlightType GetTileHighlightType(TileIndex t)
 {
+	if (!_planned_tiles.empty()) {
+		auto it = _planned_tiles.find(t);
+		if (it != _planned_tiles.end()) return it->second ? TileHighlightType::White : TileHighlightType::Blue;
+	}
+
 	if (_viewport_highlight_station != nullptr) {
 		if (IsTileType(t, TileType::Station) && GetStationIndex(t) == _viewport_highlight_station->index) return TileHighlightType::White;
 		if (_viewport_highlight_station->TileIsInCatchment(t)) return TileHighlightType::Blue;
@@ -1189,6 +1228,67 @@ draw_inner:
 		/* Draw a blue rect. */
 		DrawTileSelectionRect(ti, PALETTE_SEL_TILE_BLUE);
 		return;
+	}
+}
+
+/**
+ * Whether any tiles are marked.
+ * @param[out] everywhere Whether they can be all over the map, instead of only where the player is building.
+ */
+bool HasTileMarks3D(bool &everywhere)
+{
+	everywhere = _viewport_highlight_station != nullptr || _viewport_highlight_station_rect != nullptr || _viewport_highlight_waypoint != nullptr ||
+			_viewport_highlight_waypoint_rect != nullptr || _viewport_highlight_town != nullptr || !_planned_tiles.empty();
+	if (everywhere) return true;
+	/* The start of a line does not have to be inside the selection. */
+	everywhere = (_thd.drawstyle & HT_DRAG_MASK) == HT_LINE;
+	return (_thd.drawstyle & HT_DRAG_MASK) != HT_NONE;
+}
+
+/**
+ * Get how a tile is marked; what DrawTileSelection() is in 2D.
+ * @param tile The tile.
+ * @param[out] rail Direction of the piece of track, if one is to be shown.
+ */
+TileMark3D GetTileMark3D(TileIndex tile, HighLightStyle &rail)
+{
+	int x = TileX(tile) * TILE_SIZE, y = TileY(tile) * TILE_SIZE;
+	auto rail_mark = [&](HighLightStyle style) {
+		rail = style;
+		int offset = _autorail_slope_sprite_offsets[RemoveHalftileSlope(GetTileSlope(tile))][style & HT_DIR_MASK];
+		return _thd.make_square_red || offset < 0 ? TileMark3D::RailRed : TileMark3D::Rail;
+	};
+
+	if (_thd.redsq == tile) return TileMark3D::Red;
+	TileHighlightType type = GetTileHighlightType(tile);
+
+	if ((_thd.drawstyle & HT_DRAG_MASK) != HT_NONE) {
+		bool inside = _thd.diagonal ? IsInsideRotatedRectangle(x, y) : IsInsideBS(x, _thd.pos.x, _thd.size.x) && IsInsideBS(y, _thd.pos.y, _thd.size.y);
+		if (inside) {
+			if (_thd.drawstyle & HT_RECT) return _thd.make_square_red ? TileMark3D::Red : TileMark3D::White;
+			if (_thd.drawstyle & HT_POINT) return TileMark3D::Point;
+			if (_thd.drawstyle & HT_RAIL) return rail_mark(_autorail_type[_thd.drawstyle & HT_DIR_MASK][0]);
+			if (IsPartOfAutoLine(x, y)) {
+				HighLightStyle dir = _thd.drawstyle & HT_DIR_MASK;
+				uint side = 0;
+				if (dir != HT_DIR_X && dir != HT_DIR_Y) {
+					TileIndex start = TileVirtXY(_thd.selstart.x, _thd.selstart.y);
+					side = Delta(Delta(TileX(start), TileX(tile)), Delta(TileY(start), TileY(tile)));
+				}
+				return rail_mark(_autorail_type[dir][side]);
+			}
+		} else if (type == TileHighlightType::None && !_thd.diagonal && _thd.outersize.x > 0 &&
+				IsInsideBS(x, _thd.pos.x + _thd.offs.x, _thd.size.x + _thd.outersize.x) &&
+				IsInsideBS(y, _thd.pos.y + _thd.offs.y, _thd.size.y + _thd.outersize.y)) {
+			return TileMark3D::Blue;
+		}
+	}
+
+	switch (type) {
+		case TileHighlightType::White: return TileMark3D::White;
+		case TileHighlightType::Blue: return TileMark3D::Blue;
+		case TileHighlightType::Red: return TileMark3D::Red;
+		default: return TileMark3D::None;
 	}
 }
 
@@ -1878,6 +1978,28 @@ void ViewportDoDraw(const Viewport &vp, int left, int top, int right, int bottom
 	_vd.child_screen_sprites_to_draw.clear();
 }
 
+/**
+ * Make a part of the screen transparent, so the map in 3D is visible there.
+ */
+void ClearForView3D(int left, int top, int right, int bottom)
+{
+	void *dst = BlitterFactory::GetCurrentBlitter()->MoveTo(_cur_dpi->dst_ptr, left - _cur_dpi->left, top - _cur_dpi->top);
+	uint8_t *anim = VideoDriver::GetInstance()->GetAnimBuffer();
+	int anim_pitch = VideoDriver::GetInstance()->GetAnimBufferPitch();
+	if (anim != nullptr) {
+		ptrdiff_t offset = static_cast<uint32_t *>(dst) - static_cast<uint32_t *>(_screen.dst_ptr);
+		anim += offset / _screen.pitch * anim_pitch + offset % _screen.pitch;
+	}
+	for (int y = top; y < bottom; y++) {
+		std::fill_n(static_cast<uint32_t *>(dst), right - left, 0);
+		dst = static_cast<uint32_t *>(dst) + _screen.pitch;
+		if (anim != nullptr) {
+			std::fill_n(anim, right - left, 0);
+			anim += anim_pitch;
+		}
+	}
+}
+
 static inline void ViewportDraw(const Viewport &vp, int left, int top, int right, int bottom)
 {
 	if (right <= vp.left || bottom <= vp.top) return;
@@ -1891,6 +2013,11 @@ static inline void ViewportDraw(const Viewport &vp, int left, int top, int right
 
 	if (top < vp.top) top = vp.top;
 	if (bottom > vp.top + vp.height) bottom = vp.top + vp.height;
+
+	if (IsView3D(vp)) {
+		ClearForView3D(left, top, right, bottom);
+		return;
+	}
 
 	ViewportDoDraw(vp,
 		ScaleByZoom(left - vp.left, vp.zoom) + vp.virtual_left,
@@ -1991,6 +2118,11 @@ static void ClampSmoothScroll(uint32_t delta_ms, int64_t delta_hi, int64_t delta
 void UpdateViewportPosition(Window *w, uint32_t delta_ms)
 {
 	ViewportData &vp = *w->viewport;
+
+	if (IsView3D(vp)) {
+		View3DUpdateCamera(w, delta_ms);
+		return;
+	}
 
 	if (vp.follow_vehicle != VehicleID::Invalid()) {
 		const Vehicle *veh = Vehicle::Get(vp.follow_vehicle)->GetMovingFront();
@@ -2101,6 +2233,8 @@ bool MarkAllViewportsDirty(int left, int top, int right, int bottom)
 	for (const Window *w : Window::Iterate()) {
 		if (w->viewport != nullptr) {
 			assert(w->viewport->width != 0);
+			/* The map in 3D is drawn all the time. */
+			if (IsView3D(*w->viewport)) continue;
 			if (MarkViewportDirty(*w->viewport, left, top, right, bottom)) dirty = true;
 		}
 	}
@@ -2130,6 +2264,7 @@ void ConstrainAllViewportsZoom()
  */
 void MarkTileDirtyByTile(TileIndex tile, int bridge_level_offset, int tile_height_override)
 {
+	View3DMarkTileDirty(tile);
 	Point pt = RemapCoords(TileX(tile) * TILE_SIZE, TileY(tile) * TILE_SIZE, tile_height_override * TILE_HEIGHT);
 	MarkAllViewportsDirty(
 			pt.x - MAX_TILE_EXTENT_LEFT,
@@ -2291,6 +2426,7 @@ static bool CheckClickOnViewportSign(const Viewport &vp, int x, int y, const Vie
 static bool CheckClickOnViewportSign(const Viewport &vp, int x, int y)
 {
 	if (_game_mode == GameMode::Menu) return false;
+	if (IsView3D(vp)) return View3DClickLabel(x - vp.left, y - vp.top);
 
 	x = ScaleByZoom(x - vp.left, vp.zoom) + vp.virtual_left;
 	y = ScaleByZoom(y - vp.top, vp.zoom) + vp.virtual_top;
@@ -2802,6 +2938,8 @@ static void HideMeasurementTooltips()
 	CloseWindowById(WindowClass::ToolTips, 0);
 }
 
+static bool _place_sizing_held = false; ///< Whether what was drawn waits for being confirmed.
+
 /**
  * Prepare state for highlighting tiles while dragging with the mouse.
  * @param tile The start tile.
@@ -2838,6 +2976,7 @@ void VpStartPlaceSizing(TileIndex tile, ViewportPlaceMethod method, ViewportDrag
 		_thd.place_mode = HT_SPECIAL | others;
 		_thd.next_drawstyle = HT_POINT | others;
 	}
+	_place_sizing_held = false;
 	_special_mouse_mode = SpecialMouseMode::Sizing;
 }
 
@@ -3497,7 +3636,83 @@ static void RestoreToolAfterSizing()
 /** Stop dragging a tool over the map without doing anything; the tool stays selected. */
 void VpCancelPlaceSizing()
 {
+	_place_sizing_held = false;
 	if (_special_mouse_mode == SpecialMouseMode::Sizing) RestoreToolAfterSizing();
+}
+
+/**
+ * Leave what was drawn on the map, until the player confirms or cancels it.
+ * @return Whether something is being drawn.
+ */
+bool VpHoldPlaceSizing()
+{
+	if (_special_mouse_mode != SpecialMouseMode::Sizing || _thd.GetCallbackWnd() == nullptr) return false;
+	_place_sizing_held = true;
+	return true;
+}
+
+/** Whether something was drawn that is to be confirmed or cancelled. */
+bool IsPlaceSizingHeld()
+{
+	return _place_sizing_held && _special_mouse_mode == SpecialMouseMode::Sizing;
+}
+
+/** Tell the window of the tool that drawing is finished. */
+static void FinishPlaceSizing(Window *w)
+{
+	w->OnPlaceMouseUp(_thd.select_method, _thd.select_proc, _thd.selend, TileVirtXY(_thd.selstart.x, _thd.selstart.y), TileVirtXY(_thd.selend.x, _thd.selend.y));
+}
+
+/** Build what was drawn. */
+void VpConfirmPlaceSizing()
+{
+	if (!IsPlaceSizingHeld()) return;
+	_place_sizing_held = false;
+	Window *w = _thd.GetCallbackWnd();
+	if (w == nullptr) {
+		ResetObjectToPlace();
+		return;
+	}
+	RestoreToolAfterSizing();
+	FinishPlaceSizing(w);
+}
+
+/**
+ * Get what it costs to build what was drawn.
+ * @return The costs, or nothing if they are not known before choosing more, or if it can't be built. The latter shows an error.
+ */
+std::optional<Money> VpEstimatePlaceSizing()
+{
+	Window *w = _thd.GetCallbackWnd();
+	if (_special_mouse_mode != SpecialMouseMode::Sizing || w == nullptr || _thd.selend.x == -1) return std::nullopt;
+
+	switch (_thd.select_proc) {
+		case DDSP_PLACE_RAIL:
+		case DDSP_BUILD_SIGNALS:
+		case DDSP_CONVERT_RAIL:
+		case DDSP_PLACE_ROAD_X_DIR:
+		case DDSP_PLACE_ROAD_Y_DIR:
+		case DDSP_PLACE_AUTOROAD:
+		case DDSP_CONVERT_ROAD:
+		case DDSP_DEMOLISH_AREA:
+		case DDSP_RAISE_AND_LEVEL_AREA:
+		case DDSP_LOWER_AND_LEVEL_AREA:
+		case DDSP_LEVEL_AREA:
+		case DDSP_PLANT_TREES:
+			break;
+
+		default:
+			/* These may open a window first. */
+			return std::nullopt;
+	}
+
+	std::optional<Money> cost;
+	{
+		AutoRestoreBackup shift(_shift_pressed, true);
+		AutoRestoreBackup capture(_estimate_capture, &cost);
+		FinishPlaceSizing(w);
+	}
+	return cost;
 }
 
 /* Default for windows that do not know better: most tools for areas and lines have their own highlight styles. */
@@ -3522,6 +3737,9 @@ EventState VpHandlePlaceSizingDrag()
 		return EventState::Handled;
 	}
 
+	/* The player looks at what was drawn, and may do other things in the meantime. */
+	if (IsPlaceSizingHeld()) return EventState::NotHandled;
+
 	/* while dragging execute the drag procedure of the corresponding window (mostly VpSelectTilesWithMethod() ) */
 	if (_left_button_down) {
 		if (_special_mouse_mode == SpecialMouseMode::Dragging) {
@@ -3537,7 +3755,7 @@ EventState VpHandlePlaceSizingDrag()
 
 	/* Mouse button released. */
 	RestoreToolAfterSizing();
-	w->OnPlaceMouseUp(_thd.select_method, _thd.select_proc, _thd.selend, TileVirtXY(_thd.selstart.x, _thd.selstart.y), TileVirtXY(_thd.selend.x, _thd.selend.y));
+	FinishPlaceSizing(w);
 
 	return EventState::Handled;
 }

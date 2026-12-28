@@ -80,7 +80,7 @@ public:
 
 	uint Height() const override
 	{
-		return std::max({static_cast<uint>(this->dim.height), static_cast<uint>(this->TBase::Height()), TouchDp(30)});
+		return std::max({static_cast<uint>(this->dim.height), static_cast<uint>(this->TBase::Height()), TouchDp(40)});
 	}
 
 	uint Width() const override { return this->dim.width + this->TBase::Width(); }

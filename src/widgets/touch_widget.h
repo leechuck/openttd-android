@@ -10,11 +10,14 @@
 #ifndef WIDGETS_TOUCH_WIDGET_H
 #define WIDGETS_TOUCH_WIDGET_H
 
-/** Widgets of the #TouchBarWindow class. */
-enum TouchBarWidgets : WidgetID {
-	WID_TB_CTRL,     ///< Toggle for the Ctrl key.
-	WID_TB_ESTIMATE, ///< Toggle for the Shift key.
-	WID_TB_STOP,     ///< Put away the tool, or close the front window.
+/** Widgets of the #TouchDockWindow class. */
+enum TouchDockWidgets : WidgetID {
+	WID_TD_PANEL, ///< The buttons.
+};
+
+/** Widgets of the #TouchSheetWindow class. */
+enum TouchSheetWidgets : WidgetID {
+	WID_TS_PANEL, ///< The tiles.
 };
 
 #endif /* WIDGETS_TOUCH_WIDGET_H */

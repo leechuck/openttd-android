@@ -559,6 +559,10 @@ add_files(
     town_gui.cpp
     town_kdtree.h
     town_map.h
+    touch_dock.cpp
+    touch_dock.h
+    touch_draw.cpp
+    touch_draw.h
     touch_func.h
     touch_gesture.cpp
     touch_gesture.h
@@ -572,6 +576,14 @@ add_files(
     train.h
     train_cmd.cpp
     train_cmd.h
+    train_estimate.cpp
+    train_estimate.h
+    train_planner.cpp
+    train_planner.h
+    train_planner_build.cpp
+    train_planner_build.h
+    train_planner_gui.cpp
+    train_planner_gui.h
     train_gui.cpp
     transparency.h
     transparency_gui.cpp
@@ -600,6 +612,9 @@ add_files(
     vehiclelist.h
     vehiclelist_cmd.h
     vehiclelist_func.h
+    view3d.cpp
+    view3d.h
+    view3d_mesh.cpp
     viewport.cpp
     viewport_cmd.h
     viewport_func.h

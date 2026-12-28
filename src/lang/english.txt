@@ -382,14 +382,125 @@ STR_GOTO_ORDER_VIEW                                             :{BLACK}Orders
 STR_GOTO_ORDER_VIEW_TOOLTIP                                     :{BLACK}Open the order view
 
 # Touch bar, for playing with the fingers
-STR_TOUCH_BAR_CTRL                                              :{BLACK}Ctrl
-STR_TOUCH_BAR_ESTIMATE                                          :{BLACK}Cost?
-STR_TOUCH_BAR_STOP                                              :{WHITE}Stop tool
-STR_TOUCH_BAR_CLOSE                                             :{WHITE}Close
-STR_TOUCH_BAR_CTRL_TOOLTIP                                      :{BLACK}Works like holding the Ctrl key: tap to switch on, tap again to switch off. Changes what many tools and buttons do, e.g. removing signals or sharing orders
-STR_TOUCH_BAR_ESTIMATE_TOOLTIP                                  :{BLACK}While switched on, building only shows what it would cost
-STR_TOUCH_BAR_TIPS                                              :{WHITE}Tips
-STR_TOUCH_BAR_STOP_TOOLTIP                                      :{BLACK}Put away the selected tool, or close the window in front. When there is nothing to close: show what you could improve
+STR_TOUCH_BAR_CTRL                                              :Ctrl
+STR_TOUCH_BAR_ESTIMATE                                          :Cost?
+STR_TOUCH_BAR_STOP                                              :Done
+STR_TOUCH_BAR_TRACKS                                            :Tracks
+STR_TOUCH_BAR_TIPS                                              :Tips
+STR_DOCK_BUILD                                                  :Build
+STR_DOCK_VEHICLES                                               :Vehicles
+STR_DOCK_MENU                                                   :Menu
+STR_DOCK_MORE                                                   :More
+STR_DOCK_BACK                                                   :Back
+STR_DOCK_RAILWAY                                                :Railway
+STR_DOCK_ROAD                                                   :Road
+STR_DOCK_AIRPORT                                                :Airport
+STR_DOCK_WATER                                                  :Water
+STR_DOCK_LAND                                                   :Landscape
+STR_DOCK_TREES                                                  :Trees
+STR_DOCK_FUND_INDUSTRY                                          :New industry
+STR_DOCK_RAIL_TYPES                                             :Rail types
+STR_DOCK_ROAD_TYPES                                             :Road types
+STR_DOCK_TRAMS                                                  :Trams
+STR_DOCK_SIGN                                                   :Sign
+STR_DOCK_LAND_OBJECTS                                           :Land & objects
+STR_DOCK_TOWN_MENU                                              :Towns & houses
+STR_DOCK_TRAINS                                                 :Trains
+STR_DOCK_ROAD_VEHICLES                                          :Road vehicles
+STR_DOCK_SHIPS                                                  :Ships
+STR_DOCK_AIRCRAFT                                               :Aircraft
+STR_DOCK_STATIONS                                               :Stations
+STR_DOCK_ALL_TRAINS                                             :Train groups
+STR_DOCK_ALL_ROAD_VEHICLES                                      :Road groups
+STR_DOCK_ALL_SHIPS                                              :Ship groups
+STR_DOCK_ALL_AIRCRAFT                                           :Aircraft groups
+STR_DOCK_ALL_STATIONS                                           :All stations
+STR_DOCK_FINANCES                                               :Finances
+STR_DOCK_TOWNS                                                  :Towns
+STR_DOCK_INDUSTRIES                                             :Industries
+STR_DOCK_GRAPHS                                                 :Graphs
+STR_DOCK_MESSAGES                                               :Messages
+STR_DOCK_SAVE                                                   :Save & load
+STR_DOCK_SETTINGS                                               :Settings
+STR_DOCK_MAPS                                                   :Maps & signs
+STR_DOCK_DISPLAY                                                :Display & add-ons
+STR_DOCK_COMPANIES                                              :Companies
+STR_DOCK_ALL_FINANCES                                           :All finances
+STR_DOCK_INDUSTRY_MENU                                          :Industry chains
+STR_DOCK_SUBSIDIES                                              :Subsidies
+STR_DOCK_LEAGUE                                                 :League
+STR_DOCK_GOALS                                                  :Goals
+STR_DOCK_STORY                                                  :Story
+STR_DOCK_SOUND                                                  :Sound
+STR_DOCK_ZOOM_IN                                                :Zoom in
+STR_DOCK_ZOOM_OUT                                               :Zoom out
+STR_DOCK_CANCEL                                                 :Cancel
+STR_DOCK_NO_PRICE                                               :Price?
+STR_DOCK_HELP                                                   :Help & tools
+STR_DOCK_NORTH                                                  :North up
+
+STR_DOCK_NEW_TRAIN                                              :New train
+
+# Suggestions for trains
+STR_TRAIN_PLANNER_BUTTON                                        :{BLACK}Suggest a train
+STR_TRAIN_PLANNER_BUTTON_TOOLTIP                                :{BLACK}Find worthwhile trains for the track of this depot, and buy one with a few clicks
+STR_TRAIN_PLANNER_CAPTION                                       :{WHITE}New train
+STR_TRAIN_PLANNER_PROFIT                                        :{BLACK}Best profit
+STR_TRAIN_PLANNER_PROFIT_TOOLTIP                                :{BLACK}Suggest the trains that earn the most per year
+STR_TRAIN_PLANNER_CHEAPEST                                      :{BLACK}Cheapest
+STR_TRAIN_PLANNER_CHEAPEST_TOOLTIP                              :{BLACK}Suggest the trains with the lowest price that still make a profit
+STR_TRAIN_PLANNER_FASTEST                                       :{BLACK}Fastest
+STR_TRAIN_PLANNER_FASTEST_TOOLTIP                               :{BLACK}Suggest the trains that arrive soonest and still make a profit
+STR_TRAIN_PLANNER_LIST_TOOLTIP                                  :{BLACK}Click on a suggestion to see it on the map, change it, or buy it
+STR_TRAIN_PLANNER_PICK                                          :{BLACK}Choose track on the map
+STR_TRAIN_PLANNER_PICK_TOOLTIP                                  :{BLACK}Click this, then a piece of your track, to see only what is possible on that track
+STR_TRAIN_PLANNER_ALL                                           :{BLACK}All my track
+STR_TRAIN_PLANNER_SEARCHING                                     :{SILVER}Looking at your track...
+STR_TRAIN_PLANNER_BUYING                                        :{SILVER}Buying the train...
+
+STR_TRAIN_PLANNER_ITEM_ONE_WAY                                  :{WHITE}{STRING}: {RAW_STRING} {RIGHT_ARROW} {RAW_STRING}
+STR_TRAIN_PLANNER_ITEM_BOTH_WAYS                                :{WHITE}{STRING}: {RAW_STRING} - {RAW_STRING}
+STR_TRAIN_PLANNER_ITEM_AMOUNT                                   :{SILVER}{CARGO_LONG} a month waiting for a train, {COMMA} tiles{RAW_STRING}
+STR_TRAIN_PLANNER_ITEM_PRICE                                    :{SILVER}{COMMA} wagon{P "" s}, {CURRENCY_LONG}. {LTBLUE}Profit about {CURRENCY_LONG} a year
+STR_TRAIN_PLANNER_ITEM_TOO_EXPENSIVE                            :{SILVER}{COMMA} wagon{P "" s}. {RED}{CURRENCY_LONG}, more than you have
+STR_TRAIN_PLANNER_ITEM_BUILDS_STATION                           :. Builds a station
+STR_TRAIN_PLANNER_ITEM_BUILDS_STATIONS                          :. Builds two stations
+STR_TRAIN_PLANNER_ITEM_BUILDS_DEPOT                             :. Builds a depot
+STR_TRAIN_PLANNER_ITEM_BUILDS_STATION_DEPOT                     :. Builds a station and a depot
+STR_TRAIN_PLANNER_ITEM_BUILDS_STATIONS_DEPOT                    :. Builds two stations and a depot
+
+STR_TRAIN_PLANNER_ENGINE                                        :{BLACK}Engine: {WHITE}{ENGINE}
+STR_TRAIN_PLANNER_WAGONS                                        :{BLACK}Wagons: {WHITE}{COMMA} x {ENGINE}
+STR_TRAIN_PLANNER_FROM                                          :{BLACK}Load at: {WHITE}{RAW_STRING}
+STR_TRAIN_PLANNER_TO                                            :{BLACK}Deliver to: {WHITE}{RAW_STRING}
+STR_TRAIN_PLANNER_NEW_STOP                                      :new station, {RAW_STRING}
+STR_TRAIN_PLANNER_ON_LINE                                       :new station on the line, {RAW_STRING}
+STR_TRAIN_PLANNER_DETAILS                                       :{BLACK}Every trip takes about {COMMA} day{P "" s}{RAW_STRING}
+STR_TRAIN_PLANNER_ON_LINE_WARNING                               :{BLACK}The new station blocks the line while a train is loading
+STR_TRAIN_PLANNER_TOTAL                                         :{BLACK}Price: {WHITE}{CURRENCY_LONG}
+STR_TRAIN_PLANNER_YEARLY                                        :{BLACK}Profit: about {WHITE}{CURRENCY_LONG} a year
+STR_TRAIN_PLANNER_CHANGE                                        :{BLACK}Change
+STR_TRAIN_PLANNER_CHANGE_TOOLTIP                                :{BLACK}Choose something else; the best is at the top
+STR_TRAIN_PLANNER_LESS                                          :{BLACK}-
+STR_TRAIN_PLANNER_LESS_TOOLTIP                                  :{BLACK}One wagon less
+STR_TRAIN_PLANNER_MORE                                          :{BLACK}+
+STR_TRAIN_PLANNER_MORE_TOOLTIP                                  :{BLACK}One wagon more
+STR_TRAIN_PLANNER_BACK                                          :{BLACK}Back
+STR_TRAIN_PLANNER_BACK_TOOLTIP                                  :{BLACK}Return to the suggestions
+STR_TRAIN_PLANNER_BUY                                           :{BLACK}Buy
+STR_TRAIN_PLANNER_BUY_TOOLTIP                                   :{BLACK}Build what is missing, buy the train and send it on its way
+STR_TRAIN_PLANNER_CHOICE                                        :{RAW_STRING}, about {CURRENCY_LONG} a year
+
+STR_TRAIN_PLANNER_NO_COMPANY                                    :{SILVER}You need a company to buy trains.
+STR_TRAIN_PLANNER_NO_TRACK                                      :{SILVER}You have no railway track yet. Build a line that passes something that produces cargo and something that wants it, then come back.
+STR_TRAIN_PLANNER_NO_TRACK_HERE                                 :{SILVER}There is none of your track here.
+STR_TRAIN_PLANNER_NO_ROUTE                                      :{SILVER}Your track does not connect a place with cargo to one that wants it, at least 20 tiles apart, with a way back. Extend it, and check one-way signals.
+STR_TRAIN_PLANNER_NO_PROFIT                                     :{SILVER}No train on this track would make a profit now. The cargo may be carried already, the platforms may be short, or there may be no room for a depot.
+
+STR_ERROR_TRAIN_PLANNER                                         :{WHITE}Can't buy this train...
+STR_ERROR_TRAIN_PLANNER_CHANGED                                 :{WHITE}... something has changed; look for suggestions again
+STR_ERROR_TRAIN_PLANNER_STOPPED                                 :{WHITE}... it did not work halfway. The unfinished train was sold; what was built is still there
+STR_ERROR_TRAIN_PLANNER_BUSY                                    :{WHITE}... another train is still being bought
 
 # Advisor and station report
 STR_GRAPH_MENU_ADVISOR                                          :What can I improve?
@@ -458,6 +569,7 @@ STR_RAIL_DESIGN_NAME_DRIVE_THROUGH                              :Station on a do
 STR_RAIL_DESIGN_NAME_PASSING_LOOP                               :Passing loop
 STR_RAIL_DESIGN_NAME_JUNCTION                                   :Junction
 STR_RAIL_DESIGN_NAME_DEPOT                                      :Depot at the line
+STR_RAIL_DESIGN_NAME_SIDE_PLATFORM                              :Platform beside the line
 
 ###length 7
 STR_RAIL_DESIGN_TEXT_TERMINUS                                   :{BLACK}For the end of a line. Compact and cheap, but arriving and leaving trains get in each other's way. Good for up to about 4 platforms.
@@ -467,6 +579,7 @@ STR_RAIL_DESIGN_TEXT_DRIVE_THROUGH                              :{BLACK}For a st
 STR_RAIL_DESIGN_TEXT_PASSING_LOOP                               :{BLACK}Lets several trains share a single track. Build one every now and then, longer than your longest train.
 STR_RAIL_DESIGN_TEXT_JUNCTION                                   :{BLACK}Connects a branch to a double track, in all directions. The exits have room for a whole train, so none stops on the crossing.
 STR_RAIL_DESIGN_TEXT_DEPOT                                      :{BLACK}For servicing trains along a one-way track. Trains that are not serviced break down more often.
+STR_RAIL_DESIGN_TEXT_SIDE_PLATFORM                              :{BLACK}For a stop along a single track. Other trains can pass while one is loading.
 
 # Tooltips for the main toolbar
 ###length 31
@@ -1804,6 +1917,9 @@ STR_CONFIG_SETTING_SCROLLMODE_DEFAULT                           :Move viewport w
 STR_CONFIG_SETTING_SCROLLMODE_RMB_LOCKED                        :Move map with RMB, mouse position locked
 STR_CONFIG_SETTING_SCROLLMODE_RMB                               :Move map with RMB
 STR_CONFIG_SETTING_SCROLLMODE_LMB                               :Move map with LMB
+
+STR_CONFIG_SETTING_MAP_3D                                       :Show the map in 3D: {STRING2}
+STR_CONFIG_SETTING_MAP_3D_HELPTEXT                              :Draw the main map in 3D, so it can be turned with two fingers. If disabled, the classic graphics are used. Has no effect if the graphics hardware is not suitable
 
 STR_CONFIG_SETTING_SMOOTH_SCROLLING                             :Smooth viewport scrolling: {STRING2}
 STR_CONFIG_SETTING_SMOOTH_SCROLLING_HELPTEXT                    :Control how the main view scrolls to a specific position when clicking on the smallmap or when issuing a command to scroll to a specific object on the map. If enabled, the viewport scrolls smoothly, if disabled it jumps directly to the targeted spot
@@ -3546,6 +3662,19 @@ STR_MAPGEN_GENERATE_TOOLTIP                                     :{BLACK}Create t
 STR_MAPGEN_NEWGRF_SETTINGS                                      :{BLACK}NewGRF Settings
 STR_MAPGEN_NEWGRF_SETTINGS_TOOLTIP                              :{BLACK}Open NewGRF settings
 STR_MAPGEN_AI_SETTINGS                                          :{BLACK}AI Settings
+STR_MAPGEN_OPPONENTS                                            :{BLACK}Rivals: {STRING}
+STR_MAPGEN_OPPONENTS_NONE                                       :None
+STR_MAPGEN_OPPONENTS_EASY                                       :Easy
+STR_MAPGEN_OPPONENTS_MEDIUM                                     :Medium
+STR_MAPGEN_OPPONENTS_HARD                                       :Hard
+STR_MAPGEN_OPPONENTS_MIXED                                      :Mixed
+STR_MAPGEN_OPPONENTS_OWN                                        :Own
+STR_MAPGEN_OPPONENTS_LIST_NONE                                  :No rivals
+STR_MAPGEN_OPPONENTS_LIST_EASY                                  :Easy: 1 slow company
+STR_MAPGEN_OPPONENTS_LIST_MEDIUM                                :Medium: 2 capable companies
+STR_MAPGEN_OPPONENTS_LIST_HARD                                  :Hard: 2 very strong companies
+STR_MAPGEN_OPPONENTS_LIST_MIXED                                 :Mixed: 1 easy, 1 medium, 1 hard
+STR_MAPGEN_OPPONENTS_LIST_OWN                                   :Choose myself...
 STR_MAPGEN_AI_SETTINGS_TOOLTIP                                  :{BLACK}Open AI settings
 STR_MAPGEN_GS_SETTINGS                                          :{BLACK}Game Script Settings
 STR_MAPGEN_GS_SETTINGS_TOOLTIP                                  :{BLACK}Open game script settings

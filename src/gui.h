@@ -44,6 +44,7 @@ void ShowHeightmapLoad();
 /* misc_gui.cpp */
 void ShowLandInfo(TileIndex tile);
 void ShowAboutWindow();
+extern std::optional<Money> *_estimate_capture;
 void ShowEstimatedCostOrIncome(Money cost, int x, int y);
 
 /* tree_gui.cpp */

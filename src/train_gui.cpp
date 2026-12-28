@@ -11,6 +11,7 @@
 #include "window_gui.h"
 #include "command_func.h"
 #include "train.h"
+#include "train_planner_build.h"
 #include "strings_func.h"
 #include "vehicle_func.h"
 #include "vehicle_gui.h"
@@ -29,6 +30,7 @@
  */
 void CcBuildWagon(Commands, const CommandCost &result, VehicleID new_veh_id, uint, uint16_t, CargoArray, TileIndex tile, EngineID, bool, CargoType, ClientID)
 {
+	if (TrainPlannerBuilt(result, new_veh_id)) return;
 	if (result.Failed()) return;
 
 	/* find a locomotive in the depot. */

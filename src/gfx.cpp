@@ -8,6 +8,7 @@
 /** @file gfx.cpp Handling of drawing text and other gfx related stuff. */
 
 #include "stdafx.h"
+#include "view3d.h"
 #include "gfx_func.h"
 #include "gfx_layout.h"
 #include "zoom_func.h"
@@ -474,7 +475,7 @@ void DrawRectOutline(const Rect &r, PixelColour colour, int width, int dash)
  * Set the colour remap to be for the given colour.
  * @param colour the new colour of the remap.
  */
-static void SetColourRemap(ExtendedTextColour colour)
+static void SetColourRemap(ExtendedTextColour colour, bool shadow = false)
 {
 	if (colour == TextColour::Invalid) return;
 
@@ -482,6 +483,13 @@ static void SetColourRemap(ExtendedTextColour colour)
 	 * would be invisible at best, but it actually makes it illegible. */
 	bool no_shade = colour.flags.Test(ExtendedTextColourFlag::NoShade) || colour.colour == TextColour::Black;
 	bool raw_colour = colour.flags.Test(ExtendedTextColourFlag::IsPaletteColour);
+
+	if (_touch.dark && !raw_colour && colour.colour == TextColour::Black && !shadow) {
+		_string_colourremap[1] = GetNearestColourIndex(0xE8, 0xEC, 0xEF);
+		_string_colourremap[2] = 0;
+		_colour_remap_ptr = _string_colourremap;
+		return;
+	}
 
 	_string_colourremap[1] = raw_colour ? to_underlying(colour.colour) : _string_colourmap[to_underlying(colour.colour)].p;
 	_string_colourremap[2] = no_shade ? 0 : 1;
@@ -605,7 +613,7 @@ static int DrawLayoutLine(const ParagraphLayouter::Line &line, int y, int left, 
 			/* Update the last colour for the truncation ellipsis. */
 			last_colour = colour;
 			if (do_shadow && (!fc.GetDrawGlyphShadow() || !colour_has_shadow)) continue;
-			SetColourRemap(do_shadow ? TextColour::Black : colour);
+			SetColourRemap(do_shadow ? TextColour::Black : colour, do_shadow);
 
 			for (size_t i = 0; i < run.GetGlyphCount(); i++) {
 				GlyphID glyph = glyphs[i];
@@ -1554,6 +1562,7 @@ void AddDirtyBlock(int left, int top, int right, int bottom)
 void MarkWholeScreenDirty()
 {
 	AddDirtyBlock(0, 0, _screen.width, _screen.height);
+	View3DMarkAllDirty();
 }
 
 /**
@@ -1819,6 +1828,8 @@ void UpdateGUIZoom()
 			 * that are too high then can be dragged by any part of them. Do not exceed what is comfortable
 			 * to read; larger screens are better used to show more. */
 			scale = std::max<int>(scale, std::min({xs * 100.f, _screen.height / 360.f * 100.f, _touch.density * 125.f}));
+			/* Held upright there is less width than any window was made for, but text still has to be readable. */
+			if (_screen.width < _screen.height) scale = std::max<int>(scale, std::min(_screen.width / 430.f * 100.f, _touch.density * 125.f));
 		}
 		/* Round down scaling to 25% increments and clamp to limits. */
 		_gui_scale = Clamp((scale / 25) * 25, MIN_INTERFACE_SCALE, MAX_INTERFACE_SCALE);

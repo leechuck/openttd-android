@@ -58,6 +58,7 @@ add_files(
     toolbar_widget.h
     touch_widget.h
     town_widget.h
+    train_planner_widget.h
     transparency_widget.h
     tree_widget.h
     vehicle_widget.h

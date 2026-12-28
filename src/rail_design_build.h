@@ -15,7 +15,18 @@
 #include "rail_type.h"
 #include "tile_type.h"
 
-CommandCost CheckRailDesign(TileIndex tile, RailType railtype, const RailDesignSpec &spec);
+/** One of the commands to build a layout. */
+struct RailDesignStep {
+	std::function<bool()> build; ///< Gives the command.
+	TileIndex tile = INVALID_TILE; ///< When valid, there has to be a track here first.
+	Track track = Track::Invalid; ///< The track that has to be there.
+
+	bool IsPossible() const;
+};
+
+CommandCost CheckRailDesign(TileIndex tile, RailType railtype, const RailDesignSpec &spec, bool check_money = true);
 void BuildRailDesign(TileIndex tile, RailType railtype, const RailDesignSpec &spec);
+
+std::deque<RailDesignStep> GetRailDesignSteps(TileIndex tile, RailType railtype, const RailDesignSpec &spec);
 
 #endif /* RAIL_DESIGN_BUILD_H */

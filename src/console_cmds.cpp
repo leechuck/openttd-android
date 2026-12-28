@@ -33,6 +33,7 @@
 #include "window_func.h"
 #include "timer/timer.h"
 #include "company_func.h"
+#include "train_planner_build.h"
 #include "gamelog.h"
 #include "ai/ai.hpp"
 #include "ai/ai_config.hpp"
@@ -1494,6 +1495,20 @@ static bool ConListGame(std::span<std::string_view> argv)
 	}
 
 	return PrintList(Game::GetConsoleList, false);
+}
+
+/** Show, and possibly buy, suggested trains. @copydoc IConsoleCmdProc */
+static bool ConPlanTrains(std::span<std::string_view> argv)
+{
+	if (argv.empty() || argv.size() > 4) {
+		IConsolePrint(CC_HELP, "Show suggestions for new trains. Usage: 'plan_trains [<style> [<number to buy> [<company>]]]'.");
+		IConsolePrint(CC_HELP, "The style is 0 for best profit, 1 for cheapest, and 2 for fastest. Changing the company is only possible in single player.");
+		return true;
+	}
+	auto get = [&argv](size_t i) { return argv.size() > i ? ParseInteger(argv[i]) : std::nullopt; };
+	if (auto company = get(3); company.has_value() && !_networking && Company::IsValidID(static_cast<CompanyID>(*company))) SetLocalCompany(static_cast<CompanyID>(*company));
+	ConsolePlanTrains(static_cast<PlanStyle>(std::min<uint32_t>(get(1).value_or(0), to_underlying(PlanStyle::End) - 1)), get(2));
+	return true;
 }
 
 /** Start a new AI. @copydoc IConsoleCmdProc */
@@ -3023,6 +3038,7 @@ void IConsoleStdLibRegister()
 	IConsole::CmdRegister("list_ai",                 ConListAI);
 	IConsole::CmdRegister("reload_ai",               ConReloadAI);
 	IConsole::CmdRegister("rescan_ai",               ConRescanAI);
+	IConsole::CmdRegister("plan_trains",             ConPlanTrains);
 	IConsole::CmdRegister("start_ai",                ConStartAI);
 	IConsole::CmdRegister("stop_ai",                 ConStopAI);
 

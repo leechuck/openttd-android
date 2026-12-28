@@ -483,6 +483,8 @@ void ShowAboutWindow()
 	new AboutWindow();
 }
 
+std::optional<Money> *_estimate_capture = nullptr; ///< Where to add estimated costs to, instead of showing them.
+
 /**
  * Display estimated costs.
  * @param cost Estimated cost (or income if negative).
@@ -491,6 +493,10 @@ void ShowAboutWindow()
  */
 void ShowEstimatedCostOrIncome(Money cost, int x, int y)
 {
+	if (_estimate_capture != nullptr) {
+		*_estimate_capture = _estimate_capture->value_or(0) + cost;
+		return;
+	}
 	StringID msg = STR_MESSAGE_ESTIMATED_COST;
 
 	if (cost < 0) {

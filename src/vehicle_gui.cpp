@@ -14,6 +14,7 @@
 #include "textbuf_gui.h"
 #include "command_func.h"
 #include "vehicle_gui.h"
+#include "train_planner_build.h"
 #include "vehicle_gui_base.h"
 #include "viewport_func.h"
 #include "newgrf_text.h"
@@ -2332,6 +2333,16 @@ void ShowVehicleListWindow(CompanyID company, VehicleType vehicle_type)
 	}
 }
 
+/**
+ * Show the list with all vehicles of a type, without groups; it is less wide.
+ * @param company The owner of the vehicles.
+ * @param vehicle_type The type of the vehicles.
+ */
+void ShowPlainVehicleListWindow(CompanyID company, VehicleType vehicle_type)
+{
+	ShowVehicleListWindowLocal(company, VehicleListType::Company, vehicle_type, company.base());
+}
+
 void ShowVehicleListWindow(const Vehicle *v)
 {
 	ShowVehicleListWindowLocal(v->owner, VehicleListType::VehicleSharedOrders, v->type, v->FirstShared()->index.base());
@@ -3558,6 +3569,7 @@ void StopGlobalFollowVehicle(const Vehicle *v)
  */
 void CcBuildPrimaryVehicle(Commands, const CommandCost &result, VehicleID new_veh_id, uint, uint16_t, CargoArray)
 {
+	if (TrainPlannerBuilt(result, new_veh_id)) return;
 	if (result.Failed()) return;
 
 	const Vehicle *v = Vehicle::Get(new_veh_id);

@@ -29,6 +29,10 @@
 #include "timer/timer_game_calendar.h"
 #include "timer/timer_window.h"
 
+#include "touch_dock.h"
+#include "touch_draw.h"
+#include "touch_func.h"
+
 #include "widgets/statusbar_widget.h"
 
 #include "table/strings.h"
@@ -68,6 +72,18 @@ struct StatusBarWindow : Window {
 		PositionStatusbar(this);
 	}
 
+	void OnPaint() override
+	{
+		if (UsePhoneInterface()) {
+			Rect r{0, 0, this->width - 1, this->height - 1};
+			ClearTouchBackground(r);
+			DrawTouchPanel(r, TouchDp(14), TouchTheme::INK);
+			for (WidgetID widget : {WID_S_LEFT, WID_S_MIDDLE, WID_S_RIGHT}) this->DrawWidget(this->GetWidget<NWidgetBase>(widget)->GetCurrentRect(), widget);
+			return;
+		}
+		this->DrawWidgets();
+	}
+
 	Point OnInitialPosition([[maybe_unused]] int16_t sm_width, [[maybe_unused]] int16_t sm_height, [[maybe_unused]] int window_number) override
 	{
 		Point pt = { 0, _screen.height - sm_height };
@@ -76,7 +92,7 @@ struct StatusBarWindow : Window {
 
 	void FindWindowPlacementAndResize(int, int def_height, bool allow_resize) override
 	{
-		Window::FindWindowPlacementAndResize(_toolbar_width, def_height, allow_resize);
+		Window::FindWindowPlacementAndResize(UsePhoneInterface() ? GetPhoneStatusWidth() : _toolbar_width, def_height, allow_resize);
 	}
 
 	void UpdateWidgetSize(WidgetID widget, Dimension &size, [[maybe_unused]] const Dimension &padding, [[maybe_unused]] Dimension &fill, [[maybe_unused]] Dimension &resize) override
@@ -101,6 +117,7 @@ struct StatusBarWindow : Window {
 
 		d.width += padding.width;
 		d.height += padding.height;
+		if (UsePhoneInterface()) d.height = std::max(d.height, TouchDp(23));
 		size = maxdim(d, size);
 	}
 
@@ -219,6 +236,24 @@ static constexpr std::initializer_list<NWidgetPart> _nested_main_status_widgets 
 	EndContainer(),
 };
 
+static constexpr std::initializer_list<NWidgetPart> _nested_phone_status_widgets = {
+	NWidget(NWID_VERTICAL),
+		NWidget(WWT_PUSHBTN, Colours::Grey, WID_S_RIGHT), SetMinimalSize(80, 12), SetFill(1, 0), SetResize(1, 0),
+		NWidget(NWID_HORIZONTAL),
+			NWidget(WWT_PANEL, Colours::Grey, WID_S_LEFT), SetMinimalSize(60, 12), EndContainer(),
+			NWidget(WWT_PUSHBTN, Colours::Grey, WID_S_MIDDLE), SetMinimalSize(20, 12), SetFill(1, 0), SetResize(1, 0),
+		EndContainer(),
+	EndContainer(),
+};
+
+/** Window definition for the money and the date on a phone. */
+static WindowDesc _phone_status_desc(
+	WindowPosition::Manual, {}, 0, 0,
+	WindowClass::Statusbar, WindowClass::None,
+	{WindowDefaultFlag::NoFocus, WindowDefaultFlag::NoClose},
+	_nested_phone_status_widgets
+);
+
 /** Window definition for the main status bar. */
 static WindowDesc _main_status_desc(
 	WindowPosition::Manual, {}, 0, 0,
@@ -242,5 +277,5 @@ bool IsNewsTickerShown()
  */
 void ShowStatusBar()
 {
-	new StatusBarWindow(_main_status_desc);
+	new StatusBarWindow(UsePhoneInterface() ? _phone_status_desc : _main_status_desc);
 }

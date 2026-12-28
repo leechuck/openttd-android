@@ -99,6 +99,12 @@ enum class WindowClass : uint16_t {
 	StationReport,
 
 	/**
+	 * Suggestions for new trains; %Window numbers:
+	 *   - 0 = #TrainPlannerWidgets
+	 */
+	TrainPlanner,
+
+	/**
 	 * Build toolbar; %Window numbers:
 	 *   - #TransportType::Rail = #RailToolbarWidgets
 	 *   - #TransportType::Air = #AirportToolbarWidgets

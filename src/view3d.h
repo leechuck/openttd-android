@@ -1,0 +1,163 @@
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+/** @file view3d.h The main map drawn in 3D. */
+
+#ifndef VIEW3D_H
+#define VIEW3D_H
+
+#include <atomic>
+#include "gfx_type.h"
+#include "tile_type.h"
+#include "vehicle_type.h"
+#include "tilehighlight_type.h"
+
+struct Viewport;
+struct Window;
+
+/** A point or direction. The unit is the width of a tile; x and y as on the map, z up. */
+struct Vec3 {
+	float x = 0, y = 0, z = 0;
+
+	constexpr Vec3 operator+(const Vec3 &o) const { return {x + o.x, y + o.y, z + o.z}; }
+	constexpr Vec3 operator-(const Vec3 &o) const { return {x - o.x, y - o.y, z - o.z}; }
+	constexpr Vec3 operator*(float f) const { return {x * f, y * f, z * f}; }
+	constexpr float Dot(const Vec3 &o) const { return x * o.x + y * o.y + z * o.z; }
+	constexpr Vec3 Cross(const Vec3 &o) const { return {y * o.z - z * o.y, z * o.x - x * o.z, x * o.y - y * o.x}; }
+	Vec3 Normalized() const { float l = std::sqrt(this->Dot(*this)); return l > 0 ? *this * (1 / l) : Vec3{0, 0, 1}; }
+};
+
+/** 4x4 matrix, stored by column as OpenGL wants it. */
+using Mat4 = std::array<float, 16>;
+
+/** The camera; it looks at a point on the map from some distance. */
+struct Camera3D {
+	static constexpr float MIN_DISTANCE = 9; ///< Closest distance to the map.
+	static constexpr float MAX_DISTANCE = 95; ///< Furthest distance to the map.
+
+	Vec3 target;                ///< What is in the middle of the screen.
+	float distance = 34;        ///< Distance to the target.
+	float yaw = 0.7853982f;     ///< Direction in which the camera is, seen from the target; the default is that of the 2D view.
+	int width = 1, height = 1;  ///< Size of the screen in pixels.
+
+	float Tilt() const;
+	float HalfHeight() const;
+	Vec3 Eye() const;
+	Vec3 Ray(float x, float y) const;
+	Mat4 ViewProjection() const;
+	bool Project(const Vec3 &p, float &x, float &y) const;
+	bool OnPlane(float x, float y, float z, Vec3 &result) const;
+	void Twist(float scale, float angle, float x, float y);
+	void Pan(float from_x, float from_y, float to_x, float to_y);
+};
+
+/** What a surface is, which decides how it is drawn. */
+enum class Material3D : uint8_t {
+	Land = 0,     ///< Something on the ground.
+	Water = 1,    ///< Water, which moves.
+	Track = 2,    ///< Stays visible when highlighting the tracks.
+	Light = 3,    ///< Lit by itself.
+	Plant = 4,    ///< Flat when highlighting the tracks.
+	Building = 5, ///< Flat when highlighting the tracks.
+	Vehicle = 6,  ///< Something that drives, sails or flies.
+	Overlay = 7,  ///< Colour laid over the map; may be transparent.
+};
+
+/** Colour of a surface. */
+struct Colour3D {
+	uint8_t r = 0, g = 0, b = 0, a = 255;
+
+	constexpr Colour3D() = default;
+	constexpr Colour3D(uint32_t rgb, uint8_t a = 255) : r(rgb >> 16), g(rgb >> 8), b(rgb), a(a) {}
+	Colour3D Shaded(float f) const;
+	Colour3D Mix(Colour3D other, float f) const;
+};
+
+/** Corner of a quad, as given to the GPU. */
+struct Vertex3D {
+	static constexpr float SCALE = 128; ///< Steps per tile.
+
+	int16_t x, y, z;
+	int16_t base; ///< Height of the ground below.
+	int8_t nx, ny, nz;
+	Material3D material;
+	Colour3D colour;
+};
+static_assert(sizeof(Vertex3D) == 16);
+
+/** A bunch of quads; every four vertices are one. */
+using Mesh3D = std::vector<Vertex3D>;
+
+static constexpr uint CHUNK3D_SIZE = 16; ///< Tiles along the side of a piece of the map that is built at once.
+
+/** Name to be shown on the map. */
+struct Label3D {
+	enum class Type : uint8_t { Town, Station, Waypoint, Sign };
+
+	Type type;
+	uint32_t id;
+	std::string text;
+	Colour3D background;
+	Vec3 pos;
+	float x = 0, y = 0;          ///< Centre on the screen.
+	float width = 0, height = 0; ///< Size on the screen; 0 when it is not shown.
+};
+
+/** Everything about the 3D view. */
+struct View3DState {
+	bool available = false;     ///< Whether the video driver can draw it.
+	bool highlight = false;     ///< Whether tracks are highlighted.
+	float fade = 0;             ///< How far the scenery is faded out for that.
+	Camera3D camera;
+	std::vector<Label3D> labels; ///< The names on the map as drawn last.
+
+	uint chunks_x = 0, chunks_y = 0; ///< Number of pieces of the map.
+	std::vector<uint8_t> dirty; ///< For each piece of the map, whether something on it changed.
+	std::atomic<bool> all_dirty = false; ///< Whether everything may look different.
+	std::atomic<bool> reset = false; ///< Whether there is another map.
+};
+
+extern View3DState _view3d;
+
+bool IsView3D(const Viewport &vp);
+bool IsMainView3D();
+void ClearForView3D(int left, int top, int right, int bottom);
+void View3DMarkTileDirty(TileIndex tile);
+void View3DMarkAllDirty();
+void View3DReset();
+void View3DUpdateCamera(Window *w, uint32_t delta_ms);
+Point View3DScreenToMap(int x, int y, bool clamp_to_map);
+bool View3DZoom(bool in);
+void View3DPan(float from_x, float from_y, float to_x, float to_y);
+void View3DTwist(float scale, float angle, float x, float y);
+void View3DTurnNorth();
+Vehicle *View3DVehicleAt(int x, int y);
+bool View3DClickLabel(int x, int y);
+
+/* The models, in view3d_mesh.cpp. */
+void BuildChunk3D(uint cx, uint cy, bool detailed, Mesh3D &mesh, Mesh3D &lines);
+void BuildVehicles3D(const Vec3 &origin, float radius, float dt, Mesh3D &mesh, Mesh3D &occupied);
+void BuildSelection3D(const Vec3 &origin, int radius, Mesh3D &mesh);
+void BuildSurroundings3D(const Vec3 &origin, Mesh3D &mesh);
+void ResetMeshes3D();
+Vec3 GetVehiclePosition3D(const Vehicle *v);
+
+/* What the viewport code knows, in viewport.cpp. */
+/** Something the game would draw on a tile, with the box it fills. */
+struct CapturedSprite {
+	SpriteID image;
+	PaletteID pal;
+	int x, y, z;
+	int dx, dy, dz;
+};
+extern std::vector<CapturedSprite> *_sprite_capture;
+/** How a tile is marked. */
+enum class TileMark3D : uint8_t { None, White, Blue, Red, Point, Rail, RailRed };
+TileMark3D GetTileMark3D(TileIndex tile, HighLightStyle &rail);
+bool HasTileMarks3D(bool &everywhere);
+
+#endif /* VIEW3D_H */

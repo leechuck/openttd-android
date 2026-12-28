@@ -1,4 +1,4 @@
-# 3D view and a phone interface: design (proposal, not approved yet)
+# 3D view and a phone interface: design (approved 2026-12-28)
 
 **Why.** The first round made the desktop interface usable with fingers, but it is still toolbars and windows made for
 a mouse, in landscape only, with graphics in the style of the 90s. Track is hard to see between everything else.
@@ -44,7 +44,10 @@ hills: free, reserved or occupied, and later speed and where trains wait. Trains
 - Building: slide a finger, see the track and the price, then confirm. One finger builds, two move the view.
 - Two fingers scroll, zoom and turn. A compass turns back to north.
 - The screen turns with the phone, unless the phone is locked to one orientation.
-- Everything else of OpenTTD stays reachable through "More", as the existing windows, until it has a card.
+- **Nothing is dropped.** Every function of the desktop toolbars has a place in the menus of the dock. The first level shows the
+  few most-used items, large; the others are behind "More" in the same menu, grouped the way the desktop groups them. The order
+  is fixed (what most players use most first), so things stay where the thumb expects them. Functions without a card of their
+  own open the existing window.
 
 ## Order of work
 

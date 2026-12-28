@@ -367,7 +367,7 @@ struct NewsWindow : Window {
 		NewsWindow::duration = 16650;
 		const Window *w = FindWindowByClass(WindowClass::NetworkChat);
 		this->chat_height = (w != nullptr) ? w->height : 0;
-		this->status_height = FindWindowById(WindowClass::Statusbar, 0)->height;
+		this->status_height = _screen.height - GetMainViewBottom();
 
 		this->flags.Set(WindowFlag::DisableVpScroll);
 

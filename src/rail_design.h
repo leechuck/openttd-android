@@ -23,6 +23,7 @@ enum class RailDesignType : uint8_t {
 	PassingLoop, ///< Lets trains pass each other on a single track.
 	Junction, ///< Branch of a double track line.
 	Depot, ///< Depot next to a one-way track.
+	SidePlatform, ///< Platform next to a line, so other trains can pass.
 	End, ///< End marker.
 };
 

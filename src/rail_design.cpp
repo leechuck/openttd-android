@@ -198,6 +198,22 @@ class RailDesignBuilder {
 		this->Signal(2, 1, NE);
 	}
 
+	void SidePlatform(int length)
+	{
+		int first = 2; // Column of the signals before the platform.
+		int last = first + length + 1; // Column of the signals after the platform.
+		int end = last + 1;
+		this->Line(0, end + 1, 0);
+		this->Shift(1, 0, 1);
+		this->Platform(first + 1, 1, length);
+		this->Shift(end, 1, -1);
+		/* Trains come from both sides: they enter past the back of a signal, and wait at the one at the other side. */
+		for (int y : {0, 1}) {
+			this->Signal(first, y, NE, SignalType::Path);
+			this->Signal(last, y, SW, SignalType::Path);
+		}
+	}
+
 	void Junction(int length)
 	{
 		int in = length + 1; // Column of the trains from the branch.
@@ -264,6 +280,7 @@ public:
 			case RailDesignType::PassingLoop: this->PassingLoop(spec.length); break;
 			case RailDesignType::Junction: this->Junction(spec.length); break;
 			case RailDesignType::Depot: this->Depot(); break;
+			case RailDesignType::SidePlatform: this->SidePlatform(spec.length); break;
 			default: NOT_REACHED();
 		}
 

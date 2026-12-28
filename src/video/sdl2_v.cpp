@@ -654,7 +654,12 @@ bool VideoDriver_SDL_Base::PollEvent()
 			} else if (ev.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
 				int w = std::max(ev.window.data1, 64);
 				int h = std::max(ev.window.data2, 64);
+#ifdef __ANDROID__
+				/* The phone was turned. The list of resolutions is about how it was held at the start. */
+				this->ClientSizeChanged(w, h, true);
+#else
 				CreateMainSurface(w, h, w != ev.window.data1 || h != ev.window.data2);
+#endif
 			} else if (ev.window.event == SDL_WINDOWEVENT_ENTER) {
 				/* mouse entered the window, enable cursor */
 				_cursor.in_window = true;
@@ -690,8 +695,8 @@ static std::optional<std::string_view> InitializeSDL()
 	SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
 	/* Deliver the back button as a key, so it closes windows instead of the app. */
 	SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
-	/* The desktop interface needs the width; SDL would otherwise allow any orientation for resizable windows. */
-	SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+	/* Turn with the phone. */
+	SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight Portrait");
 #endif
 
 	if (SDL_InitSubSystem(SDL_INIT_VIDEO) < 0) return SDL_GetError();

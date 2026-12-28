@@ -71,7 +71,10 @@ void TouchGestures::StartTwoFingers()
 	this->state = State::TwoFingers;
 	this->centre_x = (a.x + b.x) / 2;
 	this->centre_y = (a.y + b.y) / 2;
-	this->zoom_reference = std::hypot(a.x - b.x, a.y - b.y);
+	this->zoom_reference = this->last_distance = std::hypot(a.x - b.x, a.y - b.y);
+	this->last_angle = std::atan2(b.y - a.y, b.x - a.x);
+	this->turned = 0;
+	this->turning = false;
 	this->host.BeginPan(this->centre_x, this->centre_y);
 }
 
@@ -204,6 +207,20 @@ void TouchGestures::Move(int64_t id, float x, float y, uint32_t now)
 			this->centre_y = cy;
 
 			float distance = std::hypot(a.x - b.x, a.y - b.y);
+			float direction = std::atan2(b.y - a.y, b.x - a.x);
+			float angle = std::remainder(direction - this->last_angle, 6.2831853f);
+			float scale = this->last_distance > 0 && distance > 0 ? distance / this->last_distance : 1.0f;
+			this->last_angle = direction;
+			this->last_distance = distance;
+			this->turned += angle;
+			/* Fingers always turn a little when zooming. */
+			bool turn = this->turning;
+			if (std::abs(this->turned) > MIN_TURN) this->turning = true;
+			if (this->host.Twist(scale, turn ? angle : 0.0f, cx, cy)) {
+				this->zoom_reference = distance;
+				break;
+			}
+
 			/* Fingers right next to each other are measured too inaccurately. */
 			if (this->zoom_reference < 24 * this->density) this->zoom_reference = distance;
 			if (this->zoom_reference <= 0) break;

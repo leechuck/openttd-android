@@ -14,6 +14,9 @@
 #include "stringfilter_type.h"
 #include "querystring_gui.h"
 #include "strings_func.h"
+#include "touch_dock.h"
+#include "touch_draw.h"
+#include "touch_func.h"
 #include "sound_func.h"
 #include "timer/timer.h"
 #include "timer/timer_window.h"
@@ -227,6 +230,12 @@ struct DropdownWindow : Window {
 		}
 	}
 
+	/** Whether this is a page of the menus of the dock, instead of a list below a button. */
+	bool IsSheet() const
+	{
+		return UsePhoneInterface() && this->parent->window_class == WindowClass::MainToolbar;
+	}
+
 	/**
 	 * Get height of filter edit panel.
 	 * @return Height of filter edit panel, or zero if not filtering.
@@ -308,7 +317,17 @@ struct DropdownWindow : Window {
 			this->GetWidget<NWidgetCore>(WID_DM_FILTER_PANEL)->GetParentWidget<NWidgetVertical>()->bottom_up = false;
 		}
 
-		if (_current_text_dir == TD_RTL) {
+		if (this->IsSheet()) {
+			/* The button is not visible, this is a page of the menus of the dock. */
+			Rect area = GetTouchSheetArea();
+			widget_dim = list_dim;
+			widget_dim.height += WidgetDimensions::scaled.dropdownlist.Vertical();
+			FitAvailableHeight(widget_dim, list_dim, area.Height());
+			bool scrolls = list_dim.height > widget_dim.height;
+			widget_dim.width = area.Width() - (scrolls ? NWidgetScrollbar::GetVerticalDimension().width : 0);
+			this->above = false;
+			this->position = {area.left, area.bottom + 1 - static_cast<int>(widget_dim.height)};
+		} else if (_current_text_dir == TD_RTL) {
 			/* In case the list is wider than the parent button, the list should be right aligned to the button and overflow to the left. */
 			this->position.x = button_rect.right + 1 - (int)(widget_dim.width + (list_dim.height > widget_dim.height ? NWidgetScrollbar::GetVerticalDimension().width : 0));
 		} else {
@@ -396,6 +415,10 @@ struct DropdownWindow : Window {
 
 		Rect ir = r.Shrink(WidgetDimensions::scaled.dropdownlist);
 		if (ir.Height() == 0) return;
+		if (_touch.ui) {
+			if (this->IsSheet()) ClearTouchBackground(r);
+			DrawTouchPanel(r, this->IsSheet() ? TouchDp(18) : TouchDp(6), TouchTheme::PAPER);
+		}
 
 		/* Setup a clipping rectangle... */
 		DrawPixelInfo tmp_dpi;
@@ -418,9 +441,15 @@ struct DropdownWindow : Window {
 				Rect full = ir.Translate(0, y).WithHeight(item_height);
 
 				bool selected = (this->selected_result == item->result) && item->Selectable() && this->selected_click_result < 0;
-				if (selected) GfxFillRect(full, PC_BLACK);
+				/* In a menu nothing is selected before touching it. */
+				if (this->IsSheet() && this->click_delay == 0) selected = false;
+				if (selected && _touch.ui) {
+					DrawTouchPanel(full.Shrink(TouchDp(3), TouchDp(1)), TouchDp(12), TouchTheme::ACCENT);
+				} else if (selected) {
+					GfxFillRect(full, PC_BLACK);
+				}
 
-				item->Draw(full, full.Shrink(WidgetDimensions::scaled.dropdowntext, RectPadding::zero), selected, selected ? this->selected_click_result : -1, colour);
+				item->Draw(full, full.Shrink(WidgetDimensions::scaled.dropdowntext, RectPadding::zero).Shrink(this->IsSheet() ? TouchDp(12) : 0, 0), selected, selected ? this->selected_click_result : -1, colour);
 			}
 			y += item_height;
 		}

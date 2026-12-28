@@ -16,6 +16,7 @@
 #include "../querystring_gui.h"
 #include "../town.h"
 #include "../window_func.h"
+#include "../touch_func.h"
 #include "../toolbar_gui.h"
 #include "../zoom_func.h"
 #include "../timer/timer.h"
@@ -190,6 +191,12 @@ void NetworkDrawChatMessage()
 	/* Check if we have anything to draw at all */
 	if (!HaveChatMessages(show_all)) return;
 
+	if (UsePhoneInterface()) {
+		/* Above the buttons at the bottom, and wide enough to read on a narrow screen. */
+		_chatmsg_box.y = _screen.height - GetMainViewBottom() + ScaleGUITrad(4);
+		if (_screen.width < _screen.height) _chatmsg_box.width = _screen.width - 2 * _chatmsg_box.x;
+	}
+
 	int x      = _chatmsg_box.x;
 	int y      = _screen.height - _chatmsg_box.y - _chatmsg_box.height;
 	int width  = _chatmsg_box.width;
@@ -353,7 +360,7 @@ struct NetworkChatWindow : public Window {
 
 	Point OnInitialPosition([[maybe_unused]] int16_t sm_width, [[maybe_unused]] int16_t sm_height, [[maybe_unused]] int window_number) override
 	{
-		Point pt = { 0, _screen.height - sm_height - FindWindowById(WindowClass::Statusbar, 0)->height };
+		Point pt = { 0, GetMainViewBottom() - sm_height };
 		return pt;
 	}
 

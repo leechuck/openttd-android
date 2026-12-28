@@ -32,6 +32,8 @@
 #include "error.h"
 #include "depot_cmd.h"
 #include "train_cmd.h"
+#include "train_planner_build.h"
+#include "train_planner_gui.h"
 #include "vehicle_cmd.h"
 #include "core/geometry_func.hpp"
 
@@ -79,6 +81,9 @@ static constexpr std::initializer_list<NWidgetPart> _nested_train_depot_widgets 
 	EndContainer(),
 	NWidget(NWID_HORIZONTAL, NWidContainerFlag::EqualSize),
 		NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_D_BUILD), SetFill(1, 1), SetResize(1, 0),
+		NWidget(NWID_SELECTION, Colours::Invalid, WID_D_SHOW_SUGGEST),
+			NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_D_SUGGEST), SetFill(1, 1), SetResize(1, 0), SetStringTip(STR_TRAIN_PLANNER_BUTTON, STR_TRAIN_PLANNER_BUTTON_TOOLTIP),
+		EndContainer(),
 		NWidget(WWT_TEXTBTN, Colours::Grey, WID_D_CLONE), SetFill(1, 1), SetResize(1, 0),
 		NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_D_VEHICLE_LIST), SetAspect(WidgetDimensions::ASPECT_VEHICLE_ICON), SetFill(0, 1),
 		NWidget(WWT_PUSHIMGBTN, Colours::Grey, WID_D_STOP_ALL), SetSpriteTip(SPR_FLAG_VEH_STOPPED), SetAspect(WidgetDimensions::ASPECT_VEHICLE_FLAG), SetFill(0, 1),
@@ -128,6 +133,7 @@ extern void DepotSortList(VehicleList *list);
  */
 void CcCloneVehicle(Commands, const CommandCost &result, VehicleID veh_id)
 {
+	if (TrainPlannerBuilt(result, veh_id)) return;
 	if (result.Failed()) return;
 
 	const Vehicle *v = Vehicle::Get(veh_id);
@@ -297,6 +303,7 @@ struct DepotWindow : Window {
 		if (type == VehicleType::Train) this->GetWidget<NWidgetCore>(WID_D_MATRIX)->SetMatrixDimension(1, 0 /* auto-scale */);
 		this->GetWidget<NWidgetStacked>(WID_D_SHOW_H_SCROLL)->SetDisplayedPlane(type == VehicleType::Train ? 0 : SZSP_HORIZONTAL);
 		this->GetWidget<NWidgetStacked>(WID_D_SHOW_SELL_CHAIN)->SetDisplayedPlane(type == VehicleType::Train ? 0 : SZSP_NONE);
+		this->GetWidget<NWidgetStacked>(WID_D_SHOW_SUGGEST)->SetDisplayedPlane(type == VehicleType::Train ? 0 : SZSP_NONE);
 		this->SetupWidgetData(type);
 		this->FinishInitNested(tile);
 
@@ -794,6 +801,7 @@ struct DepotWindow : Window {
 			WID_D_SELL_CHAIN,
 			WID_D_SELL_ALL,
 			WID_D_BUILD,
+			WID_D_SUGGEST,
 			WID_D_CLONE,
 			WID_D_RENAME,
 			WID_D_AUTOREPLACE);
@@ -811,6 +819,10 @@ struct DepotWindow : Window {
 			case WID_D_BUILD: // Build vehicle
 				ResetObjectToPlace();
 				ShowBuildVehicleWindow(TileIndex(this->window_number), this->type);
+				break;
+
+			case WID_D_SUGGEST: // Let the game suggest a train
+				ShowTrainPlanner(TileIndex(this->window_number));
 				break;
 
 			case WID_D_CLONE: // Clone button

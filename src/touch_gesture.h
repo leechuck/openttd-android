@@ -58,6 +58,13 @@ public:
 	virtual void ListScroll(float dy) = 0;
 	/** Zoom the map one step around the given position. */
 	virtual void Zoom(bool in, float x, float y) = 0;
+	/**
+	 * Zoom and turn the map continuously around the given position.
+	 * @param scale How much further apart the fingers are than before.
+	 * @param angle How far the fingers turned clockwise, in radians.
+	 * @return False when this map can only be zoomed in steps.
+	 */
+	virtual bool Twist([[maybe_unused]] float scale, [[maybe_unused]] float angle, [[maybe_unused]] float x, [[maybe_unused]] float y) { return false; }
 };
 
 /**
@@ -75,6 +82,7 @@ public:
 	static constexpr uint32_t DOUBLE_TAP = 350; ///< Longest time (in ms) between the taps of a double tap.
 	static constexpr float DOUBLE_TAP_DISTANCE = 24.0f; ///< Furthest distance (in dp) between the taps of a double tap.
 	static constexpr float ZOOM_STEP = 1.45f; ///< Change in finger distance for one zoom step.
+	static constexpr float MIN_TURN = 0.16f; ///< How far (in radians) two fingers have to turn before the map turns too.
 	static constexpr float MIN_FLING = 0.25f; ///< Slowest speed (in dp per ms) for the map to continue scrolling.
 
 	explicit TouchGestures(TouchHost &host) : host(host) {}
@@ -119,6 +127,10 @@ private:
 
 	float centre_x = 0, centre_y = 0; ///< Previous centre of two fingers.
 	float zoom_reference = 0; ///< Distance between the fingers at the last zoom step.
+	float last_distance = 0; ///< Previous distance between the fingers.
+	float last_angle = 0; ///< Previous direction from one finger to the other.
+	float turned = 0; ///< How far the fingers turned.
+	bool turning = false; ///< Whether the map turns with the fingers.
 
 	bool last_tap_valid = false;
 	uint32_t last_tap_time = 0;

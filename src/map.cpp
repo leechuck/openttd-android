@@ -8,6 +8,7 @@
 /** @file map.cpp Base functions related to the map and distances on them. */
 
 #include "stdafx.h"
+#include "view3d.h"
 #include "debug.h"
 #include "water_map.h"
 #include "error_func.h"
@@ -57,6 +58,7 @@
 	Tile::extended_tiles = std::make_unique<Tile::TileExtended[]>(Map::size);
 
 	AllocateWaterRegions();
+	View3DReset();
 }
 
 /* static */ void Map::CountLandTiles()

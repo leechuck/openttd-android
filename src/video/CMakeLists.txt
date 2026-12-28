@@ -11,6 +11,8 @@ if(NOT OPTION_DEDICATED)
         opengl.cpp
         opengl.h
         opengl_es.h
+        view3d_gl.cpp
+        view3d_gl.h
         CONDITION OPENGL_FOUND
     )
 

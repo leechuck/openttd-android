@@ -11,6 +11,7 @@
  */
 
 #include "stdafx.h"
+#include "view3d.h"
 #include "bridge.h"
 #include "viewport_func.h"
 #include "command_func.h"
@@ -1619,7 +1620,7 @@ void DrawBridgeMiddle(const TileInfo *ti, BridgePillarFlags blocked_pillars)
 	 *
 	 */
 
-	if (!IsBridgeAbove(ti->tile)) return;
+	if (!IsBridgeAbove(ti->tile) || _sprite_capture != nullptr) return;
 
 	TileIndex rampnorth = GetNorthernBridgeEnd(ti->tile);
 	TileIndex rampsouth = GetSouthernBridgeEnd(ti->tile);

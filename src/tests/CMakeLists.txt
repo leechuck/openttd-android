@@ -21,5 +21,8 @@ add_test_files(
     test_window_desc.cpp
     tilearea.cpp
     touch_gesture.cpp
+    touch_menus.cpp
+    train_estimate.cpp
+    view3d.cpp
     utf8.cpp
 )

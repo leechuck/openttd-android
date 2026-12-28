@@ -45,6 +45,7 @@
 
 #include "table/strings.h"
 
+#include "touch_dock.h"
 #include "touch_func.h"
 
 #include "safeguards.h"
@@ -891,6 +892,24 @@ static bool MayBeShown(const Window *w)
 	}
 }
 
+/** Whether a window gets the dark look on phones; the others have a look of their own. */
+static bool HasDarkLook(const Window *w)
+{
+	switch (w->window_class) {
+		case WindowClass::MainWindow:
+		case WindowClass::TouchBar:
+		case WindowClass::DropdownMenu:
+		case WindowClass::News:
+		case WindowClass::ToolTips:
+		case WindowClass::Highscore:
+		case WindowClass::Endscreen:
+			return false;
+
+		default:
+			return true;
+	}
+}
+
 /**
  * Generate repaint events for the visible part of window w within the rectangle.
  *
@@ -954,7 +973,9 @@ static void DrawOverlappedWindow(Window *w, int left, int top, int right, int bo
 	dp->pitch = _screen.pitch;
 	dp->dst_ptr = BlitterFactory::GetCurrentBlitter()->MoveTo(_screen.dst_ptr, left, top);
 	dp->zoom = ZoomLevel::Min;
+	_touch.dark = _touch.ui && HasDarkLook(w);
 	w->OnPaint();
+	_touch.dark = false;
 }
 
 /**
@@ -1763,6 +1784,7 @@ static Point LocalGetWindowPlacement(const WindowDesc &desc, int16_t sm_width, i
 		if (desc.parent_cls == WindowClass::BuildToolbar || desc.parent_cls == WindowClass::ScenarioGenerateLandscape) {
 			pt.x = w->left + (rtl ? w->width - default_width : 0);
 			pt.y = w->top + w->height;
+			if (UsePhoneInterface()) pt.y = std::max(GetMainViewTop(), w->top - sm_height); // The tools are at the bottom.
 			return pt;
 		} else {
 			/* Position child window with offset of closebox, but make sure that either closebox or resizebox is visible
@@ -1836,6 +1858,10 @@ void Window::FinishInitNested(WindowNumber window_number)
 	this->InitializeData(window_number);
 	this->ApplyDefaults();
 	Point pt = this->OnInitialPosition(this->nested_root->smallest_x, this->nested_root->smallest_y, window_number);
+	if (UsePhoneInterface() && (this->window_class == WindowClass::BuildToolbar || this->window_class == WindowClass::ScenarioGenerateLandscape)) {
+		/* Tools are needed all the time while building, so have them near the thumb. */
+		pt = GetPhoneToolsPosition(this->nested_root->smallest_x, this->nested_root->smallest_y);
+	}
 	this->InitializePositionSize(pt.x, pt.y, this->nested_root->smallest_x, this->nested_root->smallest_y);
 	this->FindWindowPlacementAndResize(this->window_desc.GetDefaultWidth(), this->window_desc.GetDefaultHeight(), true);
 }
@@ -2182,6 +2208,7 @@ int GetMainViewTop()
  */
 int GetMainViewBottom()
 {
+	if (UsePhoneInterface()) return GetPhoneViewBottom();
 	Window *w = FindWindowById(WindowClass::Statusbar, 0);
 	return (w == nullptr) ? _screen.height : w->top;
 }
@@ -2540,7 +2567,7 @@ static Window *GetBackWindow()
 /** Whether #HandleBackButton would do something. */
 bool HasBackAction()
 {
-	return EditBoxInGlobalFocus() || _thd.place_mode != HT_NONE || GetBackWindow() != nullptr;
+	return IsTouchSheetOpen() || EditBoxInGlobalFocus() || _thd.place_mode != HT_NONE || GetBackWindow() != nullptr;
 }
 
 /**
@@ -2549,6 +2576,11 @@ bool HasBackAction()
  */
 void HandleBackButton()
 {
+	if (CloseTouchSheet()) return;
+	if (IsPlaceSizingHeld()) {
+		VpCancelPlaceSizing();
+		return;
+	}
 	if (_thd.place_mode != HT_NONE) {
 		ResetObjectToPlace();
 		return;
@@ -3572,7 +3604,7 @@ void HideVitalWindows()
 {
 	CloseWindowById(WindowClass::MainToolbar, 0);
 	CloseWindowById(WindowClass::Statusbar, 0);
-	CloseWindowById(WindowClass::TouchBar, 0);
+	CloseWindowByClass(WindowClass::TouchBar);
 }
 
 void ReInitWindow(Window *w, bool zoom_changed)
@@ -3626,6 +3658,12 @@ static int PositionWindow(Window *w, WindowClass clss, int setting)
 	if (w == nullptr) return 0;
 
 	int old_left = w->left;
+	if (UsePhoneInterface() && (clss == WindowClass::MainToolbar || clss == WindowClass::Statusbar)) {
+		w->SetDirty();
+		PositionPhoneBar(w);
+		w->SetDirty();
+		return w->left;
+	}
 	switch (setting) {
 		case 1:  w->left = (_screen.width - w->width) / 2; break;
 		case 2:  w->left = _screen.width - w->width; break;
@@ -3713,7 +3751,7 @@ void RelocateAllWindows(int neww, int newh)
 	}
 
 	if (Window *ws = FindWindowById(WindowClass::Statusbar, 0); ws != nullptr) {
-		ResizeWindow(ws, std::min<uint>(neww, _toolbar_width) - ws->width, 0, false);
+		ResizeWindow(ws, (UsePhoneInterface() ? GetPhoneStatusWidth() : std::min<uint>(neww, _toolbar_width)) - ws->width, 0, false);
 		ws->top = newh - ws->height;
 		ws->left = PositionStatusbar(ws);
 	}
@@ -3746,13 +3784,27 @@ void RelocateAllWindows(int neww, int newh)
 			case WindowClass::NetworkChat:
 				ResizeWindow(w, std::min<uint>(neww, _toolbar_width) - w->width, 0, false);
 
-				top = newh - w->height - FindWindowById(WindowClass::Statusbar, 0)->height;
+				top = GetMainViewBottom() - w->height;
 				left = PositionNetworkChatWindow(w);
 				break;
 
 			case WindowClass::Console:
 				IConsoleResize(w);
 				continue;
+
+			case WindowClass::BuildToolbar:
+			case WindowClass::ScenarioGenerateLandscape:
+				if (UsePhoneInterface()) {
+					/* The number of rows depends on how the phone is held. */
+					w->ReInit();
+					Point pt = GetPhoneToolsPosition(w->width, w->height);
+					w->SetDirty();
+					w->left = pt.x;
+					w->top = pt.y;
+					w->SetDirty();
+					continue;
+				}
+				[[fallthrough]];
 
 			default: {
 				if (w->flags.Test(WindowFlag::Centred)) {

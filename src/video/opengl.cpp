@@ -32,6 +32,7 @@
 #endif
 
 #include "opengl.h"
+#include "view3d_gl.h"
 #include "../core/geometry_func.hpp"
 #include "../core/math_func.hpp"
 #include "../gfx_func.h"
@@ -599,6 +600,7 @@ OpenGLBackend::OpenGLBackend() : cursor_cache(MAX_CACHED_CURSORS)
  */
 OpenGLBackend::~OpenGLBackend()
 {
+	View3DContextLost();
 	if (_glDeleteProgram != nullptr) {
 		_glDeleteProgram(this->remap_program);
 		_glDeleteProgram(this->vid_program);
@@ -848,6 +850,8 @@ std::optional<std::string_view> OpenGLBackend::Init(const Dimension &screen_res)
 	if (!OpenGLSprite::Create()) return "Failed to create sprite rendering resources";
 
 	this->PrepareContext();
+
+	if (_gl_es && !View3DInit(GetOGLProcAddress)) Debug(Facility::Driver, Severity::Critical, "The map can't be drawn in 3D with this OpenGL driver");
 	(void)_glGetError(); // Clear errors.
 
 	return std::nullopt;
@@ -1179,9 +1183,11 @@ void OpenGLBackend::UpdatePalette(const Colour *pal, uint first, uint length)
  */
 void OpenGLBackend::Paint()
 {
-	_glClear(GL_COLOR_BUFFER_BIT);
-
-	_glDisable(GL_BLEND);
+	/* The map in 3D is behind everything else, where the video buffer is transparent. */
+	if (!View3DPaint()) {
+		_glClear(GL_COLOR_BUFFER_BIT);
+		_glDisable(GL_BLEND);
+	}
 
 	/* Blit video buffer to screen. */
 	_glActiveTexture(GL_TEXTURE0);

@@ -258,3 +258,36 @@ TEST_CASE("Touch - cancelling, e.g. for a phone call, does not build")
 	touch.Up(1, 32);
 	CHECK(host.log == Log{"hover 100,100", "press 100,100", "drag 140,100", "cancel"});
 }
+
+/** A map that can be turned. */
+class TurningHost : public RecordingHost {
+public:
+	float scale = 1, angle = 0;
+
+	bool Twist(float scale, float angle, float, float) override
+	{
+		this->scale *= scale;
+		this->angle += angle;
+		return true;
+	}
+};
+
+TEST_CASE("Touch - two fingers zoom and turn a map in 3D continuously")
+{
+	TurningHost host;
+	TouchGestures touch(host);
+	touch.Down(1, 100, 300, 0);
+	touch.Down(2, 300, 300, 10);
+	touch.Move(2, 400, 300, 20);
+	CHECK(host.scale == Approx(1.5f));
+	CHECK(host.angle == 0);
+
+	/* A slight turn is not on purpose. */
+	touch.Move(2, 400, 320, 30);
+	CHECK(host.angle == 0);
+
+	touch.Move(2, 400, 400, 40);
+	touch.Move(2, 400, 600, 50);
+	CHECK(host.angle > 0.3f);
+	CHECK(std::ranges::none_of(host.log, [](const std::string &s) { return s.starts_with("in") || s.starts_with("out"); }));
+}

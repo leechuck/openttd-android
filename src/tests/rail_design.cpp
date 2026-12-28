@@ -117,7 +117,7 @@ TEST_CASE("RailDesign - tracks connect, and signals are possible")
 		}
 		REQUIRE(loose == design.ports.size());
 
-		static constexpr size_t expected[] = {2, 2, 2, 4, 2, 6, 2};
+		static constexpr size_t expected[] = {2, 2, 2, 4, 2, 6, 2, 2};
 		REQUIRE(design.ports.size() == expected[to_underlying(spec.type)]);
 	}
 }
@@ -176,6 +176,40 @@ TEST_CASE("RailDesign - trains reach the platforms and get away again")
 				}
 			}
 			REQUIRE(leaves);
+		}
+	}
+}
+
+TEST_CASE("RailDesign - a platform beside the line does not block it")
+{
+	for (const RailDesignSpec &spec : GetSpecs()) {
+		if (spec.type != RailDesignType::SidePlatform) continue;
+		CAPTURE(spec.length, spec.rotation, spec.flipped);
+		RailDesign design = GetRailDesign(spec);
+		REQUIRE(std::ranges::count_if(design.tiles, &RailDesignTile::platform) == spec.length);
+
+		/* The same without the platform, as if there is a train. */
+		RailDesign occupied = design;
+		std::erase_if(occupied.tiles, [](const RailDesignTile &t) { return t.platform; });
+
+		for (const RailDesignPort &port : design.ports) {
+			REQUIRE(port.entrance);
+			REQUIRE(port.exit);
+			auto [dx, dy] = OFFSET[to_underlying(port.side)];
+			Position start{port.x + dx, port.y + dy, ReverseDiagDir(port.side)};
+			auto seen = Explore(design, start, true), passing = Explore(occupied, start, true);
+			REQUIRE(std::ranges::count_if(design.tiles, [&](const RailDesignTile &t) {
+				return t.platform && std::ranges::any_of(seen, [&t](const Position &p) { return std::get<0>(p) == t.x && std::get<1>(p) == t.y; });
+			}) == spec.length);
+			for (const RailDesignPort &exit : design.ports) {
+				if (exit.side == port.side) continue;
+				REQUIRE(passing.contains({exit.x, exit.y, exit.side}));
+				/* A train that has loaded can go to both sides. */
+				for (const RailDesignTile &t : design.tiles) {
+					if (!t.platform) continue;
+					REQUIRE(Explore(design, {t.x, t.y, exit.side}, false).contains({exit.x, exit.y, exit.side}));
+				}
+			}
 		}
 	}
 }

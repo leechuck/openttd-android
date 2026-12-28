@@ -18,6 +18,8 @@
 #include "window_func.h"
 #include "fileio_func.h"
 
+#include <filesystem>
+
 #include "safeguards.h"
 
 /** Default unscaled heights for the different sizes of fonts. */
@@ -191,6 +193,12 @@ static std::string GetDefaultTruetypeFont(FontSize fs)
 static std::string GetDefaultTruetypeFontFile([[maybe_unused]] FontSize fs)
 {
 #if defined(WITH_FREETYPE) || defined(_WIN32) || defined(WITH_COCOA)
+#ifdef __ANDROID__
+	/* The font of the phone is easier to read, and looks like the other apps. */
+	static const std::string PHONE_FONT = "/system/fonts/Roboto-Regular.ttf";
+	std::error_code error;
+	if (fs != FontSize::Monospace && std::filesystem::exists(PHONE_FONT, error)) return PHONE_FONT;
+#endif
 	/* Find font file. */
 	return FioFindFullPath(Subdirectory::Baseset, GetDefaultTruetypeFont(fs));
 #else

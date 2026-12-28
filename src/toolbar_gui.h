@@ -12,6 +12,7 @@
 
 #include "rail_type.h"
 #include "road_type.h"
+#include "window_type.h"
 
 enum MainToolbarHotkeys : int32_t {
 	MTHK_PAUSE,
@@ -57,6 +58,8 @@ enum MainToolbarHotkeys : int32_t {
 };
 
 void AllocateToolbar();
+void ClickToolbarButton(WidgetID widget);
+void SelectToolbarMenu(WidgetID widget, int index);
 void ToggleBoundingBoxes();
 void ToggleDirtyBlocks();
 void ToggleWidgetOutlines();

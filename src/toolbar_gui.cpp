@@ -80,6 +80,7 @@
 
 #include "dropdown_common_type.h"
 
+#include "touch_dock.h"
 #include "touch_func.h"
 
 #include "safeguards.h"
@@ -1447,6 +1448,13 @@ public:
 
 		/* Allow space for all buttons, and include spacers at quarter the width of buttons. */
 		_toolbar_width = nbuttons * this->smallest_x + this->spacers * this->smallest_x / 4;
+		if (UsePhoneInterface()) {
+			/* The other buttons are in the menus of the dock. */
+			this->smallest_x = std::max(this->smallest_x, TouchDp(46));
+			this->smallest_y = std::max(this->smallest_y, TouchDp(46));
+			for (const auto &child_wid : this->children) child_wid->current_y = this->smallest_y;
+			_toolbar_width = 3 * this->smallest_x;
+		}
 	}
 
 	void AssignSizePosition(SizingType sizing, int x, int y, uint given_width, uint given_height, bool rtl) override
@@ -1518,6 +1526,11 @@ public:
 
 	void Draw(const Window *w) override
 	{
+		if (UsePhoneInterface()) {
+			DrawPhoneToolbar(this->GetCurrentRect());
+			return;
+		}
+
 		/* Draw brown-red toolbar bg. */
 		const Rect r = this->GetCurrentRect();
 		GfxFillRect(r, PC_VERY_DARK_RED);
@@ -1541,6 +1554,13 @@ public:
 class NWidgetMainToolbarContainer : public NWidgetToolbarContainer {
 	const WidgetID *GetButtonArrangement(uint &width, uint &arrangeable_count, uint &button_count, uint &spacer_count) const override
 	{
+		if (UsePhoneInterface()) {
+			static const WidgetID arrange_phone[] = {WID_TN_PAUSE, WID_TN_FAST_FORWARD, WID_TN_SMALL_MAP};
+			arrangeable_count = button_count = static_cast<uint>(std::size(arrange_phone));
+			spacer_count = 0;
+			return arrange_phone;
+		}
+
 		static const uint SMALLEST_ARRANGEMENT = 14;
 		static const uint BIGGEST_ARRANGEMENT  = 20;
 
@@ -2059,9 +2079,16 @@ struct MainToolbarWindow : Window {
 		this->DrawWidgets();
 	}
 
-	void OnClick([[maybe_unused]] Point pt, WidgetID widget, [[maybe_unused]] int click_count) override
+	void OnClick(Point pt, WidgetID widget, [[maybe_unused]] int click_count) override
 	{
-		if (_game_mode != GameMode::Menu && !this->IsWidgetDisabled(widget)) _toolbar_button_procs[widget](this);
+		if (_game_mode == GameMode::Menu || this->IsWidgetDisabled(widget)) return;
+		if (UsePhoneInterface() && widget == WID_TN_SMALL_MAP && pt.x != 0) {
+			/* The button itself; its menu is in the dock. */
+			SndClickBeep();
+			ShowSmallMap();
+			return;
+		}
+		_toolbar_button_procs[widget](this);
 	}
 
 	void OnDropdownSelect(WidgetID widget, int index, int) override
@@ -2639,6 +2666,27 @@ static WindowDesc _toolb_scen_desc(
 	_nested_toolb_scen_widgets,
 	&ScenarioEditorToolbarWindow::hotkeys
 );
+
+/**
+ * Do what touching a button of the toolbar does; most of them open a menu.
+ * @param widget The button.
+ */
+void ClickToolbarButton(WidgetID widget)
+{
+	Window *w = FindWindowById(WindowClass::MainToolbar, 0);
+	if (w != nullptr) w->OnClick({}, widget, 1);
+}
+
+/**
+ * Do what an entry in the menu of a button of the toolbar does, without opening the menu.
+ * @param widget The button.
+ * @param index The entry.
+ */
+void SelectToolbarMenu(WidgetID widget, int index)
+{
+	Window *w = FindWindowById(WindowClass::MainToolbar, 0);
+	if (w != nullptr && !w->IsWidgetDisabled(widget)) w->OnDropdownSelect(widget, index, -1);
+}
 
 /** Allocate the toolbar. */
 void AllocateToolbar()

@@ -27,7 +27,9 @@
 #include "error.h"
 #include "newgrf_townname.h"
 #include "video/video_driver.hpp"
+#include "ai/ai_config.hpp"
 #include "ai/ai_gui.hpp"
+#include "company_func.h"
 #include "game/game_gui.hpp"
 #include "industry.h"
 #include "core/string_consumer.hpp"
@@ -397,6 +399,49 @@ static const StringID _average_height[] = {STR_CONFIG_SETTING_AVERAGE_HEIGHT_AUT
 
 static_assert(std::size(_num_inds) == to_underlying(IndustryDensity::End));
 
+/** Computer opponents that can be chosen at once, from none to strong. The names are those of the AIs that come with the game. */
+static const std::array<std::vector<std::string_view>, 5> _opponents{{
+	{},
+	{"SimpleAI"},
+	{"AIAI", "AIAI"},
+	{"OpexAI", "AAAHogEx"},
+	{"SimpleAI", "AIAI", "OpexAI"},
+}};
+
+/**
+ * Find out which of the choices of opponents is active for new games.
+ * @return Index in #_opponents, or its size when something else was set up.
+ */
+static uint GetOpponents()
+{
+	uint n = _settings_newgame.difficulty.max_no_competitors;
+	if (n == 0) return 0;
+	for (uint i = 1; i < _opponents.size(); i++) {
+		if (_opponents[i].size() != n) continue;
+		bool same = true;
+		for (uint c = 0; c < n; c++) {
+			const AIConfig *config = AIConfig::GetConfig(CompanyID(c + 1), AIConfig::ScriptSettingSource::ForceNewGame);
+			same &= config->HasScript() && config->GetName() == _opponents[i][c];
+		}
+		if (same) return i;
+	}
+	return static_cast<uint>(_opponents.size());
+}
+
+/** Set up the opponents for new games; the first company is that of the player. */
+static void SetOpponents(uint choice)
+{
+	const auto &names = _opponents[choice];
+	for (CompanyID c = CompanyID::Begin(); c < MAX_COMPANIES; ++c) {
+		uint i = c.base();
+		AIConfig *config = AIConfig::GetConfig(c, AIConfig::ScriptSettingSource::ForceNewGame);
+		if (i >= 1 && i <= names.size()) config->Change(names[i - 1]); else config->Change(std::nullopt);
+	}
+	_settings_newgame.difficulty.max_no_competitors = static_cast<uint8_t>(names.size());
+	/* Minutes between their starts; the player goes first. */
+	_settings_newgame.difficulty.competitors_interval = 1;
+}
+
 struct GenerateLandscapeWindow : public Window {
 	WidgetID widget_id{};
 	uint x = 0;
@@ -447,6 +492,10 @@ struct GenerateLandscapeWindow : public Window {
 					return GetString(STR_NUM_CUSTOM_NUMBER, _settings_newgame.game_creation.custom_town_number);
 				}
 				return GetString(_num_towns[_settings_newgame.difficulty.number_towns]);
+
+			case WID_GL_AI_BUTTON:
+				if (!_touch.ui) return this->Window::GetWidgetString(widget, stringid);
+				return GetString(STR_MAPGEN_OPPONENTS, STR_MAPGEN_OPPONENTS_NONE + GetOpponents());
 
 			case WID_GL_TOWNNAME_DROPDOWN: {
 				uint gen = _settings_newgame.game_creation.town_name;
@@ -851,6 +900,12 @@ struct GenerateLandscapeWindow : public Window {
 				break;
 
 			case WID_GL_AI_BUTTON: ///< AI Settings
+				if (_touch.ui) {
+					DropDownList list;
+					for (uint i = 0; i <= _opponents.size(); i++) list.push_back(MakeDropDownListStringItem(STR_MAPGEN_OPPONENTS_LIST_NONE + i, i));
+					ShowDropDownList(this, std::move(list), GetOpponents(), WID_GL_AI_BUTTON);
+					break;
+				}
 				ShowAIConfigWindow();
 				break;
 
@@ -878,6 +933,10 @@ struct GenerateLandscapeWindow : public Window {
 		switch (widget) {
 			case WID_GL_MAPSIZE_X_PULLDOWN:     _settings_newgame.game_creation.map_x = index; break;
 			case WID_GL_MAPSIZE_Y_PULLDOWN:     _settings_newgame.game_creation.map_y = index; break;
+			case WID_GL_AI_BUTTON:
+				if (static_cast<uint>(index) < _opponents.size()) SetOpponents(index); else ShowAIConfigWindow();
+				break;
+
 			case WID_GL_RIVER_PULLDOWN:         _settings_newgame.game_creation.amount_of_rivers = index; break;
 			case WID_GL_SMOOTHNESS_PULLDOWN:    _settings_newgame.game_creation.tgen_smoothness = index;  break;
 			case WID_GL_VARIETY_PULLDOWN:       _settings_newgame.game_creation.variety = index; break;

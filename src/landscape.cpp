@@ -10,6 +10,7 @@
 /** @defgroup SnowLineGroup Snowline functions and data structures */
 
 #include "stdafx.h"
+#include "view3d.h"
 #include "bridge_map.h"
 #include "heightmap.h"
 #include "clear_map.h"
@@ -451,6 +452,11 @@ void DrawFoundation(TileInfo *ti, Foundation f)
 
 	/* Two part foundations must be drawn separately */
 	assert(f != Foundation::SteepBoth);
+
+	if (_sprite_capture != nullptr) {
+		ti->z += ApplyPixelFoundationToSlope(f, ti->tileh);
+		return;
+	}
 
 	uint sprite_block = GetFoundationSpriteBlock(ti->tile);
 

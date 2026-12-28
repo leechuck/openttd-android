@@ -142,6 +142,9 @@ android {
     }
 }
 
+/* Computer opponents and the libraries they use, unchanged from OpenTTD's online content. */
+android.sourceSets.getByName("main").assets.srcDir("../opponents")
+
 /* Host tools (strgen, settingsgen) are needed to generate sources while cross-compiling. */
 val buildHostTools by tasks.registering(Exec::class) {
     description = "Builds the OpenTTD host tools needed for cross-compiling"

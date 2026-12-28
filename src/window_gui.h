@@ -25,6 +25,7 @@ enum class FrameFlag : uint8_t {
 	BorderOnly, ///< Draw border only, no background
 	Lowered, ///< If set the frame is lowered and the background colour brighter (ie. buttons when pressed)
 	Darkened, ///< If set the background is darker, allows for lowered frames with normal background colour when used with FrameFlag::Lowered (ie. dropdown boxes)
+	Panel, ///< It is what other things are on, not something to click.
 };
 
 /** Bitset of \c FrameFlag elements. */

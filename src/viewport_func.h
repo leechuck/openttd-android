@@ -10,6 +10,7 @@
 #ifndef VIEWPORT_FUNC_H
 #define VIEWPORT_FUNC_H
 
+#include "economy_type.h"
 #include "gfx_type.h"
 #include "sprite.h"
 #include "viewport_type.h"
@@ -27,6 +28,10 @@ Viewport *IsPtInWindowViewport(const Window *w, int x, int y);
 Point TranslateXYToTileCoord(const Viewport &vp, int x, int y, bool clamp_to_map = true);
 Point GetTileBelowCursor();
 void VpCancelPlaceSizing();
+bool VpHoldPlaceSizing();
+bool IsPlaceSizingHeld();
+void VpConfirmPlaceSizing();
+std::optional<Money> VpEstimatePlaceSizing();
 void UpdateViewportPosition(Window *w, uint32_t delta_ms);
 
 bool MarkAllViewportsDirty(int left, int top, int right, int bottom);
@@ -125,5 +130,7 @@ inline void SetViewportCatchmentSpecializedStation(const Waypoint *st, bool sel)
 {
 	SetViewportCatchmentWaypoint(st, sel);
 }
+
+void SetViewportPlannedTiles(std::map<TileIndex, bool> &&tiles);
 
 #endif /* VIEWPORT_FUNC_H */

@@ -58,10 +58,14 @@ struct RailDesignWindow : public PickerWindowBase {
 		this->InitNested(TransportType::Rail);
 
 		/* Take the space that is missing on a small screen from the picture, so all buttons can be reached. */
-		int excess = this->top + this->height - GetMainViewBottom();
+		int excess = this->top + this->height - (UsePhoneInterface() ? parent->top : GetMainViewBottom());
 		if (excess > 0) {
 			this->preview_height = std::max(ScaleGUITrad(40), this->preview_height - excess);
 			this->ReInit();
+			if (UsePhoneInterface()) {
+				this->SetDirty();
+				this->top = std::max(GetMainViewTop(), parent->top - this->height);
+			}
 		}
 		this->Update();
 	}

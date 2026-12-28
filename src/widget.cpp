@@ -25,6 +25,9 @@
 #include "table/strings.h"
 #include "table/string_colours.h"
 
+#include "palette_func.h"
+#include "touch_dock.h"
+#include "touch_draw.h"
 #include "touch_func.h"
 
 #include "safeguards.h"
@@ -317,6 +320,23 @@ WidgetID GetWidgetFromPos(const Window *w, int x, int y)
  */
 void DrawFrameRect(int left, int top, int right, int bottom, Colours colour, FrameFlags flags)
 {
+	if (_touch.dark && !flags.Test(FrameFlag::Transparent)) {
+		Rect r{left, top, right, bottom};
+		if (flags.Test(FrameFlag::BorderOnly)) return;
+		if (flags.Test(FrameFlag::Panel)) {
+			DrawTouchPanel(r, 0, flags.Test(FrameFlag::Lowered) ? TouchTheme::FIELD : TouchTheme::WINDOW);
+			return;
+		}
+		DrawTouchPanel(r, 0, TouchTheme::WINDOW);
+		Rect face = r.Width() > 6 && r.Height() > 6 ? r.Shrink(ScaleGUITrad(1)) : r;
+		if (flags.Test(FrameFlag::Darkened)) {
+			DrawTouchPanel(face, TouchDp(5), TouchTheme::FIELD);
+		} else {
+			DrawTouchPanel(face, TouchDp(6), flags.Test(FrameFlag::Lowered) ? TouchTheme::ACCENT : TouchTheme::BUTTON);
+		}
+		return;
+	}
+
 	if (flags.Test(FrameFlag::Transparent)) {
 		GfxFillRect(left, top, right, bottom, PALETTE_TO_TRANSPARENT, FillRectMode::Recolour);
 	} else {
@@ -478,6 +498,20 @@ static inline void DrawInset(const Rect &r, Colours colour, TextColour text_colo
  */
 static inline void DrawMatrix(const Rect &r, Colours colour, bool clicked, uint32_t num_columns, uint32_t num_rows, uint resize_x, uint resize_y)
 {
+	if (_touch.dark) {
+		DrawTouchPanel(r, 0, TouchTheme::FIELD);
+		if (num_columns == 0) num_columns = r.Width() / resize_x;
+		if (num_rows == 0) num_rows = r.Height() / resize_y;
+		for (uint i = 1; i < num_columns; i++) {
+			int x = r.left + i * (r.Width() / num_columns);
+			DrawTouchPanel(r.WithX(x, x), 0, TouchTheme::LINE);
+		}
+		for (uint i = 1; i < num_rows; i++) {
+			int y = r.top + i * (r.Height() / num_rows);
+			DrawTouchPanel(r.WithY(y, y), 0, TouchTheme::LINE);
+		}
+		return;
+	}
 	DrawFrameRect(r, colour, clicked ? FrameFlag::Lowered : FrameFlags{});
 
 	int column_width; // Width of a single column in the matrix.
@@ -547,6 +581,12 @@ static inline void DrawVerticalScrollbar(const Rect &r, Colours colour, bool up_
 
 	/* draw "shaded" background */
 	Rect bg = r.Shrink(0, height);
+	if (_touch.dark) {
+		DrawTouchPanel(bg, 0, TouchTheme::FIELD);
+		auto [top, bottom] = HandleScrollbarHittest(scrollbar, r.top, r.bottom, false);
+		DrawTouchPanel(Rect{r.left, top, r.right, bottom}.Shrink(r.Width() / 4, 0), r.Width() / 4, bar_dragged ? TouchTheme::ACCENT : TouchTheme::GREY);
+		return;
+	}
 	GfxFillRect(bg, c2);
 	GfxFillRect(bg, c1, FillRectMode::Checker);
 
@@ -587,6 +627,12 @@ static inline void DrawHorizontalScrollbar(const Rect &r, Colours colour, bool l
 
 	/* draw "shaded" background */
 	Rect bg = r.Shrink(width, 0);
+	if (_touch.dark) {
+		DrawTouchPanel(bg, 0, TouchTheme::FIELD);
+		auto [left, right] = HandleScrollbarHittest(scrollbar, r.left, r.right, true);
+		DrawTouchPanel(Rect{left, r.top, right, r.bottom}.Shrink(0, r.Height() / 4), r.Height() / 4, bar_dragged ? TouchTheme::ACCENT : TouchTheme::GREY);
+		return;
+	}
 	GfxFillRect(bg, c2);
 	GfxFillRect(bg, c1, FillRectMode::Checker);
 
@@ -631,6 +677,12 @@ static inline void DrawFrame(const Rect &r, Colours colour, TextColour text_colo
 
 	Rect outer  = inner.Expand(WidgetDimensions::scaled.bevel);
 	Rect inside = inner.Shrink(WidgetDimensions::scaled.bevel);
+
+	if (_touch.dark) {
+		/* The title is enough to show what belongs together. */
+		if (str.empty()) DrawTouchPanel(inner.WithY(inner.top, inner.top), 0, TouchTheme::LINE);
+		return;
+	}
 
 	if (_current_text_dir == TD_LTR) {
 		/* Line from upper left corner to start of text */
@@ -720,7 +772,7 @@ static inline void DrawResizeBox(const Rect &r, Colours colour, bool at_left, bo
 	if (bevel) {
 		DrawFrameRect(r, colour, clicked ? FrameFlag::Lowered : FrameFlags{});
 	} else if (clicked) {
-		GfxFillRect(r.Shrink(WidgetDimensions::scaled.bevel), GetColourGradient(colour, Shade::Lighter));
+		if (!_touch.dark) GfxFillRect(r.Shrink(WidgetDimensions::scaled.bevel), GetColourGradient(colour, Shade::Lighter));
 	}
 	DrawSpriteIgnorePadding(at_left ? SPR_WINDOW_RESIZE_LEFT : SPR_WINDOW_RESIZE_RIGHT, PAL_NONE, r.Shrink(ScaleGUITrad(2)), {at_left ? AlignmentH::ForceLeft : AlignmentH::ForceRight, AlignmentV::Bottom});
 }
@@ -755,9 +807,14 @@ void DrawCaption(const Rect &r, Colours colour, Owner owner, TextColour text_col
 {
 	bool company_owned = owner < MAX_COMPANIES;
 
-	DrawFrameRect(r, colour, FrameFlag::BorderOnly);
 	Rect ir = r.Shrink(WidgetDimensions::scaled.bevel);
-	DrawFrameRect(ir, colour, company_owned ? FrameFlags{FrameFlag::Lowered, FrameFlag::Darkened, FrameFlag::BorderOnly} : FrameFlags{FrameFlag::Lowered, FrameFlag::Darkened});
+	if (_touch.dark) {
+		DrawTouchPanel(r, 0, company_owned ? _cur_palette.palette[GetColourGradient(_company_colours[owner], Shade::Normal).p] : TouchTheme::FIELD);
+		company_owned = false;
+	} else {
+		DrawFrameRect(r, colour, FrameFlag::BorderOnly);
+		DrawFrameRect(ir, colour, company_owned ? FrameFlags{FrameFlag::Lowered, FrameFlag::Darkened, FrameFlag::BorderOnly} : FrameFlags{FrameFlag::Lowered, FrameFlag::Darkened});
+	}
 
 	if (company_owned) {
 		GfxFillRect(ir.Shrink(WidgetDimensions::scaled.bevel), GetColourGradient(_company_colours[owner], Shade::Normal));
@@ -1578,6 +1635,71 @@ void NWidgetPIPContainer::SetPIPRatio(uint8_t pip_ratio_pre, uint8_t pip_ratio_i
 	this->pip_ratio_post = pip_ratio_post;
 }
 
+/** Whether a widget is only there to separate others. */
+static bool IsSeparator(const NWidgetBase *nwid)
+{
+	return nwid->smallest_x == 0 || nwid->type == NWID_SPACER || (nwid->type == WWT_PANEL && static_cast<const NWidgetCore *>(nwid)->GetIndex() < 0);
+}
+
+/**
+ * Put the children in several rows, if this is a phone and they are too wide for one.
+ * @return Whether that was needed.
+ */
+bool NWidgetHorizontal::SetupRows()
+{
+	this->columns = 0;
+	if (!UsePhoneInterface()) return false;
+
+	uint width = 0, count = 0, height = 0;
+	for (const auto &child_wid : this->children) {
+		width += child_wid->smallest_x + child_wid->padding.Horizontal();
+		if (IsSeparator(child_wid.get())) continue;
+		count++;
+		height = std::max(height, child_wid->smallest_y);
+	}
+	uint available = GetTouchSheetArea().Width();
+	if (width <= available || count == 0) return false;
+
+	uint cell = TouchDp(46);
+	height = std::max(height, cell);
+	this->columns = std::min(count, std::max(1U, available / cell));
+	/* Fill the rows evenly. */
+	this->columns = CeilDiv(count, CeilDiv(count, this->columns));
+	for (const auto &child_wid : this->children) {
+		if (IsSeparator(child_wid.get())) continue;
+		child_wid->smallest_x = cell;
+		child_wid->smallest_y = height;
+	}
+	this->smallest_x = this->columns * cell;
+	this->smallest_y = CeilDiv(count, this->columns) * height;
+	this->fill_x = 1;
+	this->fill_y = 0;
+	this->resize_x = this->resize_y = 0;
+	return true;
+}
+
+/** Give the children their places in rows. @copydoc NWidgetBase::AssignSizePosition */
+void NWidgetHorizontal::AssignRows(SizingType sizing, int x, int y, uint given_width, uint given_height, bool rtl)
+{
+	this->StoreSizePosition(sizing, x, y, given_width, given_height);
+	uint count = 0;
+	for (const auto &child_wid : this->children) count += IsSeparator(child_wid.get()) ? 0 : 1;
+	uint rows = CeilDiv(count, this->columns), height = given_height / rows, i = 0;
+	for (const auto &child_wid : this->children) {
+		if (IsSeparator(child_wid.get())) {
+			child_wid->current_x = 0;
+			continue;
+		}
+		uint row = i / this->columns, column = i % this->columns;
+		/* The last row may have less, make those wider. */
+		uint in_row = row + 1 == rows ? count - row * this->columns : this->columns;
+		if (rtl) column = in_row - 1 - column;
+		uint left = given_width * column / in_row, right = given_width * (column + 1) / in_row;
+		child_wid->AssignSizePosition(sizing, x + left, y + row * height, right - left, height, rtl);
+		i++;
+	}
+}
+
 void NWidgetHorizontal::SetupSmallestSize(Window *w)
 {
 	this->smallest_x = 0; // Sum of minimal size of all children.
@@ -1599,6 +1721,7 @@ void NWidgetHorizontal::SetupSmallestSize(Window *w)
 		if (child_wid->smallest_x != 0 || child_wid->fill_x != 0) this->gaps++;
 	}
 	if (this->gaps > 0) this->gaps--; // Number of gaps is number of widgets less one.
+	if (this->flags.Test(NWidContainerFlag::Wrap) && this->SetupRows()) return;
 	/* 1b. Make the container higher if needed to accommodate all children nicely. */
 	[[maybe_unused]] uint max_smallest = this->smallest_y + 3 * max_vert_fill; // Upper limit to computing smallest height.
 	uint cur_height = this->smallest_y;
@@ -1650,6 +1773,11 @@ void NWidgetHorizontal::SetupSmallestSize(Window *w)
 void NWidgetHorizontal::AssignSizePosition(SizingType sizing, int x, int y, uint given_width, uint given_height, bool rtl)
 {
 	assert(given_width >= this->smallest_x && given_height >= this->smallest_y);
+
+	if (this->columns != 0) {
+		this->AssignRows(sizing, x, y, given_width, given_height, rtl);
+		return;
+	}
 
 	/* Compute additional width given to us. */
 	uint additional_length = given_width - (this->pip_pre + this->gaps * this->pip_inter + this->pip_post);
@@ -2120,7 +2248,11 @@ NWidgetCore *NWidgetMatrix::GetWidgetFromPos(int x, int y)
 /* virtual */ void NWidgetMatrix::Draw(const Window *w)
 {
 	/* Fill the background. */
-	GfxFillRect(this->GetCurrentRect(), GetColourGradient(this->colour, Shade::Light));
+	if (_touch.dark) {
+		DrawTouchPanel(this->GetCurrentRect(), 0, TouchTheme::WINDOW);
+	} else {
+		GfxFillRect(this->GetCurrentRect(), GetColourGradient(this->colour, Shade::Light));
+	}
 
 	/* Set up a clipping area for the previews. */
 	bool rtl = _current_text_dir == TD_RTL;
@@ -2369,7 +2501,7 @@ void NWidgetBackground::Draw(const Window *w)
 
 	switch (this->type) {
 		case WWT_PANEL:
-			DrawFrameRect(r, this->colour, this->IsLowered() ? FrameFlag::Lowered : FrameFlags{});
+			DrawFrameRect(r, this->colour, this->IsLowered() ? FrameFlags{FrameFlag::Lowered, FrameFlag::Panel} : FrameFlags{FrameFlag::Panel});
 			break;
 
 		case WWT_FRAME:
@@ -2388,7 +2520,11 @@ void NWidgetBackground::Draw(const Window *w)
 	if (this->child != nullptr) this->child->Draw(w);
 
 	if (this->IsDisabled()) {
-		GfxFillRect(r.Shrink(WidgetDimensions::scaled.bevel), GetColourGradient(this->colour, Shade::Darker), FillRectMode::Checker);
+		if (_touch.dark) {
+			DrawTouchShade(r, TouchTheme::WINDOW, 0.65f);
+		} else {
+			GfxFillRect(r.Shrink(WidgetDimensions::scaled.bevel), GetColourGradient(this->colour, Shade::Darker), FillRectMode::Checker);
+		}
 	}
 
 	DrawOutline(w, this);
@@ -2662,7 +2798,11 @@ void NWidgetScrollbar::Draw(const Window *w)
 	}
 
 	if (this->IsDisabled()) {
-		GfxFillRect(r.Shrink(WidgetDimensions::scaled.bevel), GetColourGradient(this->colour, Shade::Darker), FillRectMode::Checker);
+		if (_touch.dark) {
+			DrawTouchShade(r, TouchTheme::WINDOW, 0.65f);
+		} else {
+			GfxFillRect(r.Shrink(WidgetDimensions::scaled.bevel), GetColourGradient(this->colour, Shade::Darker), FillRectMode::Checker);
+		}
 	}
 
 	DrawOutline(w, this);
@@ -3168,7 +3308,11 @@ void NWidgetLeaf::Draw(const Window *w)
 
 	if (this->IsDisabled() && this->type != WWT_BOOLBTN) {
 		/* WWT_BOOLBTN is excluded as it draws its own disabled state. */
-		GfxFillRect(r.Shrink(WidgetDimensions::scaled.bevel), GetColourGradient(this->colour, Shade::Darker), FillRectMode::Checker);
+		if (_touch.dark) {
+			DrawTouchShade(r, TouchTheme::WINDOW, 0.65f);
+		} else {
+			GfxFillRect(r.Shrink(WidgetDimensions::scaled.bevel), GetColourGradient(this->colour, Shade::Darker), FillRectMode::Checker);
+		}
 	}
 
 	DrawOutline(w, this);

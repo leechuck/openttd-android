@@ -8,8 +8,9 @@
 /** @file touch_gui.cpp Playing the game directly with the fingers. */
 
 #include "stdafx.h"
-#include "advisor_gui.h"
+#include "touch_dock.h"
 #include "touch_func.h"
+#include "view3d.h"
 #include "gfx_func.h"
 #include "gui.h"
 #include "landscape.h"
@@ -28,13 +29,18 @@
 #endif
 
 #include "widgets/smallmap_widget.h"
-#include "widgets/touch_widget.h"
 
 #include "table/strings.h"
 
 #include "safeguards.h"
 
 TouchState _touch;
+
+/** Whether the menus are in a dock made for phones, instead of toolbars. */
+bool UsePhoneInterface()
+{
+	return _touch.ui && _game_mode == GameMode::Normal;
+}
 
 /** Give a short buzz, so the player knows holding the finger still did something. */
 static void Buzz()
@@ -52,7 +58,7 @@ bool HideMouseCursor()
 }
 
 /** Whether a tool that works on the map is selected. */
-static bool HasTool()
+bool HasTouchTool()
 {
 	return (_thd.place_mode & (HT_DRAG_MASK | HT_VEHICLE)) != HT_NONE;
 }
@@ -113,7 +119,7 @@ static Point SnapToTarget(float x, float y)
 	const Viewport *vp = IsPtInWindowViewport(w, pt.x, pt.y);
 	if (vp != nullptr) {
 		/* Moving vehicles are especially hard to hit. */
-		if (HasTool() || CheckClickOnVehicle(*vp, pt.x, pt.y) != nullptr) return pt;
+		if (HasTouchTool() || CheckClickOnVehicle(*vp, pt.x, pt.y) != nullptr) return pt;
 		for (float radius : {6.0f, 12.0f}) {
 			for (const auto &[dx, dy] : SNAP_DIRECTIONS) {
 				Point near = {static_cast<int>(pt.x + dx * radius * _touch.density), static_cast<int>(pt.y + dy * radius * _touch.density)};
@@ -154,7 +160,7 @@ TouchTarget GameTouchHost::Classify(float x, float y)
 
 	if (IsPtInWindowViewport(w, pt.x, pt.y) != nullptr) {
 		if (_game_mode == GameMode::Menu || HasModalProgress()) return TouchTarget::None;
-		if (HasTool()) {
+		if (HasTouchTool()) {
 			const Window *tool = _thd.GetCallbackWnd();
 			return tool != nullptr && tool->IsPointPlacement() ? TouchTarget::PointTool : TouchTarget::DrawTool;
 		}
@@ -196,6 +202,7 @@ void GameTouchHost::Hover(float x, float y)
 void GameTouchHost::Press(float x, float y)
 {
 	Point pt = SnapToTarget(x, y);
+	if (IsPlaceSizingHeld() && FindWindowFromPt(pt.x, pt.y) == GetMainWindow()) VpCancelPlaceSizing(); // Draw it again.
 	this->MoveCursor(pt.x, pt.y);
 	_left_button_down = true;
 	_left_button_clicked = false;
@@ -209,6 +216,16 @@ void GameTouchHost::Drag(float x, float y)
 
 void GameTouchHost::Release()
 {
+	/* Fingers are not precise: show what was drawn and what it costs, before building it. */
+	if (UsePhoneInterface() && !_touch.estimate && !IsPlaceSizingHeld() && VpHoldPlaceSizing()) {
+		_touch.price = VpEstimatePlaceSizing();
+	}
+	this->FinishPress();
+}
+
+/** Release the left button. */
+void GameTouchHost::FinishPress()
+{
 	_left_button_down = false;
 	_left_button_clicked = false;
 	HandleMouseEvents();
@@ -217,13 +234,18 @@ void GameTouchHost::Release()
 void GameTouchHost::CancelPress()
 {
 	VpCancelPlaceSizing();
-	this->Release();
+	this->FinishPress();
 }
 
 void GameTouchHost::Tap(float x, float y)
 {
+	Point pt = SnapToTarget(x, y);
+	if (IsPlaceSizingHeld() && FindWindowFromPt(pt.x, pt.y) == GetMainWindow()) {
+		VpCancelPlaceSizing();
+		return;
+	}
 	this->Press(x, y);
-	this->Release();
+	this->FinishPress();
 }
 
 void GameTouchHost::GrabWindow(float x, float y)
@@ -275,10 +297,27 @@ void GameTouchHost::BeginPan(float x, float y)
 	/* What is scrolled is what is under the cursor, so leave the cursor there while scrolling. */
 	this->MoveCursor(x, y);
 	this->pan_rest_x = this->pan_rest_y = 0;
+	this->pan_3d = IsMainView3D() && FindWindowFromPt(_cursor.pos.x, _cursor.pos.y) == GetMainWindow();
+	this->pan_x = x;
+	this->pan_y = y;
 }
 
 void GameTouchHost::Pan(float dx, float dy)
 {
+	if (this->pan_3d) {
+		if (!IsMainView3D() || _game_mode == GameMode::Menu || HasModalProgress()) return;
+		const Camera3D &c = _view3d.camera;
+		if (!IsInsideMM(static_cast<int>(this->pan_x + dx), 0, c.width) || !IsInsideMM(static_cast<int>(this->pan_y + dy), 0, c.height)) {
+			/* Still moving after the finger was lifted. */
+			this->pan_x = c.width / 2.0f;
+			this->pan_y = c.height / 2.0f;
+		}
+		View3DPan(this->pan_x, this->pan_y, this->pan_x + dx, this->pan_y + dy);
+		this->pan_x += dx;
+		this->pan_y += dy;
+		return;
+	}
+
 	this->pan_rest_x += dx;
 	this->pan_rest_y += dy;
 	Point delta = {static_cast<int>(this->pan_rest_x), static_cast<int>(this->pan_rest_y)};
@@ -286,6 +325,13 @@ void GameTouchHost::Pan(float dx, float dy)
 	this->pan_rest_x -= delta.x;
 	this->pan_rest_y -= delta.y;
 	HandleTouchPan(delta);
+}
+
+bool GameTouchHost::Twist(float scale, float angle, float x, float y)
+{
+	if (!this->pan_3d) return false;
+	if (IsMainView3D() && _game_mode != GameMode::Menu && !HasModalProgress()) View3DTwist(scale, angle, x, y);
+	return true;
 }
 
 void GameTouchHost::Zoom(bool in, float x, float y)
@@ -332,132 +378,6 @@ void GameTouchHost::ListScroll(float dy)
 	}
 }
 
-/** Bar with what a keyboard and a second mouse button are used for, within reach of the thumb. */
-struct TouchBarWindow : Window {
-	bool had_tool = false; ///< Whether a tool was selected the last time we looked.
-	bool can_stop = true; ///< Whether there was something to put away or close the last time we looked.
-	std::chrono::steady_clock::time_point last_stop{}; ///< When something was put away or closed.
-
-	TouchBarWindow(WindowDesc &desc) : Window(desc)
-	{
-		this->InitNested();
-		this->flags.Reset(WindowFlag::WhiteBorder);
-		this->Update();
-		PositionTouchBar(this);
-	}
-
-	void Close([[maybe_unused]] int data = 0) override
-	{
-		_touch.ctrl = _touch.estimate = false;
-		this->Window::Close();
-	}
-
-	Point OnInitialPosition([[maybe_unused]] int16_t sm_width, [[maybe_unused]] int16_t sm_height, [[maybe_unused]] int window_number) override
-	{
-		return {_screen.width - sm_width, GetMainViewBottom() - sm_height};
-	}
-
-	void UpdateWidgetSize(WidgetID widget, Dimension &size, const Dimension &padding, [[maybe_unused]] Dimension &fill, [[maybe_unused]] Dimension &resize) override
-	{
-		if (widget == WID_TB_STOP) {
-			Dimension d = maxdim(maxdim(GetStringBoundingBox(STR_TOUCH_BAR_STOP), GetStringBoundingBox(STR_TOUCH_BAR_CLOSE)), GetStringBoundingBox(STR_TOUCH_BAR_TIPS));
-			size.width = std::max(size.width, d.width + padding.width);
-		}
-		size = maxdim(size, {TouchDp(56), TouchDp(44)});
-	}
-
-	std::string GetWidgetString(WidgetID widget, StringID stringid) const override
-	{
-		if (widget == WID_TB_STOP) return GetString(this->had_tool ? STR_TOUCH_BAR_STOP : this->can_stop ? STR_TOUCH_BAR_CLOSE : STR_TOUCH_BAR_TIPS);
-		return this->Window::GetWidgetString(widget, stringid);
-	}
-
-	void OnClick([[maybe_unused]] Point pt, WidgetID widget, [[maybe_unused]] int click_count) override
-	{
-		switch (widget) {
-			case WID_TB_CTRL: _touch.ctrl = !_touch.ctrl; break;
-			case WID_TB_ESTIMATE: _touch.estimate = !_touch.estimate; break;
-			case WID_TB_STOP: {
-				auto now = std::chrono::steady_clock::now();
-				if (HasTool() || HasBackAction()) {
-					HandleBackButton();
-					this->last_stop = now;
-				} else if (now - this->last_stop > std::chrono::seconds(1)) {
-					/* Not when closing several windows quickly. */
-					ShowAdvisor();
-				}
-				break;
-			}
-			default: return;
-		}
-		this->Update();
-	}
-
-	/** Make the buttons show the current state. */
-	void Update()
-	{
-		bool has_tool = HasTool();
-		if (this->had_tool && !has_tool) {
-			/* The modifiers were meant for that tool; do not let them surprise the player later. */
-			_touch.ctrl = _touch.estimate = false;
-		}
-		bool can_stop = has_tool || HasBackAction();
-
-		if (this->had_tool == has_tool && this->IsWidgetLowered(WID_TB_CTRL) == _touch.ctrl &&
-				this->IsWidgetLowered(WID_TB_ESTIMATE) == _touch.estimate && this->can_stop == can_stop) {
-			return;
-		}
-		this->had_tool = has_tool;
-		this->SetWidgetLoweredState(WID_TB_CTRL, _touch.ctrl);
-		this->SetWidgetLoweredState(WID_TB_ESTIMATE, _touch.estimate);
-		this->can_stop = can_stop;
-		this->SetDirty();
-	}
-
-	void OnRealtimeTick([[maybe_unused]] uint delta_ms) override
-	{
-		this->Update();
-	}
-};
-
-static constexpr std::initializer_list<NWidgetPart> _nested_touch_bar_widgets = {
-	NWidget(NWID_HORIZONTAL),
-		NWidget(WWT_TEXTBTN, Colours::Grey, WID_TB_CTRL), SetStringTip(STR_TOUCH_BAR_CTRL, STR_TOUCH_BAR_CTRL_TOOLTIP),
-		NWidget(WWT_TEXTBTN, Colours::Grey, WID_TB_ESTIMATE), SetStringTip(STR_TOUCH_BAR_ESTIMATE, STR_TOUCH_BAR_ESTIMATE_TOOLTIP),
-		NWidget(WWT_TEXTBTN, Colours::DarkGreen, WID_TB_STOP), SetStringTip(STR_TOUCH_BAR_CLOSE, STR_TOUCH_BAR_STOP_TOOLTIP),
-	EndContainer(),
-};
-
-/** Window definition for the touch bar. */
-static WindowDesc _touch_bar_desc(
-	WindowPosition::Manual, {}, 0, 0,
-	WindowClass::TouchBar, WindowClass::None,
-	{WindowDefaultFlag::NoFocus, WindowDefaultFlag::NoClose},
-	_nested_touch_bar_widgets
-);
-
-/** Show the touch bar, if the interface is adjusted to fingers. */
-void ShowTouchBar()
-{
-	if (_touch.ui && FindWindowById(WindowClass::TouchBar, 0) == nullptr) new TouchBarWindow(_touch_bar_desc);
-}
-
-/**
- * (Re)position the touch bar: in the bottom right corner, above the status bar.
- * @param w The touch bar, or \c nullptr to look it up.
- * @return X coordinate of the left edge of the touch bar.
- */
-int PositionTouchBar(Window *w)
-{
-	if (w == nullptr) w = FindWindowById(WindowClass::TouchBar, 0);
-	if (w == nullptr) return 0;
-	w->SetDirty();
-	w->left = _screen.width - w->width;
-	w->top = GetMainViewBottom() - w->height;
-	w->SetDirty();
-	return w->left;
-}
-
 /**
  * Switch between an interface for fingers and the desktop interface.
  * @param enable Whether to adjust the interface to fingers.
@@ -468,8 +388,10 @@ void SetTouchInterface(bool enable)
 	_touch.ui = enable;
 	_touch.active = false;
 
-	CloseWindowById(WindowClass::TouchBar, 0);
+	/* The toolbars are different. */
+	bool vital = FindWindowById(WindowClass::MainToolbar, 0) != nullptr;
+	if (vital) HideVitalWindows();
 	AdjustGUIZoom(false);
+	if (vital) ShowVitalWindows();
 	ReInitAllWindows(true);
-	if (FindWindowById(WindowClass::MainToolbar, 0) != nullptr) ShowTouchBar();
 }

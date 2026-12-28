@@ -584,6 +584,7 @@ private:
 enum class NWidContainerFlag : uint8_t {
 	EqualSize, ///< Containers should keep all their (resizing) children equally large.
 	BigFirst, ///< Allocate space to biggest resize first.
+	Wrap, ///< On a phone, put the children in several rows of equally large ones when they do not fit next to each other.
 };
 
 /** Bitset of \c NWidContainerFlag elements. */
@@ -624,6 +625,12 @@ public:
 
 	void SetupSmallestSize(Window *w) override;
 	void AssignSizePosition(SizingType sizing, int x, int y, uint given_width, uint given_height, bool rtl) override;
+
+private:
+	uint columns = 0; ///< Number of children in a row when there are several rows, otherwise 0.
+
+	bool SetupRows();
+	void AssignRows(SizingType sizing, int x, int y, uint given_width, uint given_height, bool rtl);
 };
 
 /**

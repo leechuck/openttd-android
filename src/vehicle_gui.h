@@ -60,6 +60,7 @@ void ShowBuildVehicleWindow(TileIndex tile, VehicleType type);
 uint ShowRefitOptionsList(int left, int right, int y, EngineID engine);
 StringID GetCargoSubtypeText(const Vehicle *v);
 
+void ShowPlainVehicleListWindow(CompanyID company, VehicleType vehicle_type);
 void ShowVehicleListWindow(const Vehicle *v);
 void ShowVehicleListWindow(CompanyID company, VehicleType vehicle_type);
 void ShowVehicleListWindow(CompanyID company, VehicleType vehicle_type, StationID station);

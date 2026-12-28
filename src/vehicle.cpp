@@ -8,6 +8,7 @@
 /** @file vehicle.cpp Base implementations of all vehicles. */
 
 #include "stdafx.h"
+#include "view3d.h"
 #include "error.h"
 #include "roadveh.h"
 #include "ship.h"
@@ -1249,6 +1250,7 @@ Vehicle *CheckClickOnVehicle(const Viewport &vp, int x, int y)
 	x -= vp.left;
 	y -= vp.top;
 	if (!IsInsideMM(x, 0, vp.width) || !IsInsideMM(y, 0, vp.height)) return nullptr;
+	if (IsView3D(vp)) return View3DVehicleAt(x, y);
 
 	x = ScaleByZoom(x, vp.zoom) + vp.virtual_left;
 	y = ScaleByZoom(y, vp.zoom) + vp.virtual_top;

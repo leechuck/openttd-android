@@ -43,12 +43,11 @@
 
 #include "safeguards.h"
 
-/** One of the commands to build a layout. */
-struct RailDesignStep {
-	std::function<bool()> build; ///< Gives the command.
-	TileIndex tile = INVALID_TILE; ///< When valid, there has to be a track here first.
-	Track track = Track::Invalid; ///< The track that has to be there.
-};
+/** Whether the server has built the track that is needed for this. */
+bool RailDesignStep::IsPossible() const
+{
+	return this->tile == INVALID_TILE || (IsPlainRailTile(this->tile) && HasTrack(this->tile, this->track));
+}
 
 /** The commands that still have to be sent to the server. */
 static std::deque<RailDesignStep> _steps;
@@ -125,9 +124,10 @@ static RailDesignStation GetStationArguments(TileIndex tile, const RailDesignSpe
  * @param tile Northern corner of the layout.
  * @param railtype Type of the rails.
  * @param spec The layout.
+ * @param check_money Whether it is also an error when the company can't pay for it.
  * @return The total cost, or the reason why it is not possible.
  */
-CommandCost CheckRailDesign(TileIndex tile, RailType railtype, const RailDesignSpec &spec)
+CommandCost CheckRailDesign(TileIndex tile, RailType railtype, const RailDesignSpec &spec, bool check_money)
 {
 	if (!spec.IsValid() || !ValParamRailType(railtype) || !IsValidTile(tile)) return CMD_ERROR;
 
@@ -170,7 +170,7 @@ CommandCost CheckRailDesign(TileIndex tile, RailType railtype, const RailDesignS
 		total.AddCost(ret.GetCost());
 	}
 
-	if (total.GetCost() > GetAvailableMoneyForCommand()) {
+	if (check_money && total.GetCost() > GetAvailableMoneyForCommand()) {
 		return CommandCostWithParam(STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY, total.GetCost());
 	}
 	return total;
@@ -242,7 +242,7 @@ static TileIndex SnapRailDesign(TileIndex tile, RailType railtype, const RailDes
 }
 
 /** Collect all commands for a layout, in the order in which they have to be given. */
-static std::deque<RailDesignStep> GetSteps(TileIndex tile, RailType railtype, const RailDesignSpec &spec)
+std::deque<RailDesignStep> GetRailDesignSteps(TileIndex tile, RailType railtype, const RailDesignSpec &spec)
 {
 	static constexpr StringID ERR = STR_ERROR_CAN_T_BUILD_RAIL_DESIGN;
 	SignalVariant sigvar = TimerGameCalendar::year < _settings_client.gui.semaphore_build_before ? SignalVariant::Semaphore : SignalVariant::Electric;
@@ -302,7 +302,7 @@ void BuildRailDesign(TileIndex tile, RailType railtype, const RailDesignSpec &sp
 		return;
 	}
 
-	std::deque<RailDesignStep> steps = GetSteps(tile, railtype, spec);
+	std::deque<RailDesignStep> steps = GetRailDesignSteps(tile, railtype, spec);
 	if (_networking) {
 		if (_steps_company != _local_company) _steps.clear();
 		_steps_company = _local_company;
@@ -331,7 +331,7 @@ static const IntervalTimer<TimerWindow> _rail_design_timer = {STEP_INTERVAL, [](
 	}
 
 	const RailDesignStep &step = _steps.front();
-	if (step.tile != INVALID_TILE && !(IsPlainRailTile(step.tile) && HasTrack(step.tile, step.track))) {
+	if (!step.IsPossible()) {
 		/* The server did not tell us yet that the track has been built. */
 		if (++_steps_waited < MAX_STEPS_WAITED) return;
 		_steps.clear();

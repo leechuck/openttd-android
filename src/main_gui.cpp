@@ -8,6 +8,7 @@
 /** @file main_gui.cpp Handling of the main viewport. */
 
 #include "stdafx.h"
+#include "view3d.h"
 #include "spritecache.h"
 #include "window_gui.h"
 #include "window_func.h"
@@ -43,6 +44,7 @@
 #include "table/sprites.h"
 #include "table/strings.h"
 
+#include "touch_dock.h"
 #include "touch_func.h"
 
 #include "safeguards.h"
@@ -90,6 +92,8 @@ void CcPlaySound_EXPLOSION(Commands, const CommandCost &result, TileIndex tile)
 bool DoZoomInOutWindow(ZoomStateChange how, Window *w)
 {
 	assert(w != nullptr);
+
+	if (how != ZOOM_NONE && w->viewport != nullptr && IsView3D(*w->viewport)) return View3DZoom(how == ZOOM_IN);
 
 	switch (how) {
 		case ZOOM_NONE:
@@ -141,6 +145,10 @@ void ZoomInOrOutToCursorWindow(bool in, Window *w)
 	assert(w != nullptr);
 
 	if (_game_mode != GameMode::Menu) {
+		if (IsView3D(*w->viewport)) {
+			View3DZoom(in);
+			return;
+		}
 		if ((in && w->viewport->zoom <= _settings_client.gui.zoom_min) || (!in && w->viewport->zoom >= _settings_client.gui.zoom_max)) return;
 
 		Point pt = GetTileZoomCenterWindow(in, w);
