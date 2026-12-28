@@ -37,6 +37,7 @@ protected:
 	void ReleaseVideoPointer() override;
 	void Paint() override;
 	void CheckPaletteAnim() override;
+	void HandleContextLost() override;
 	bool CreateMainWindow(uint w, uint h, uint flags) override;
 
 private:

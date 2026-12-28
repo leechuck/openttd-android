@@ -589,6 +589,10 @@ bool VideoDriver_SDL_Base::PollEvent()
 			break;
 #endif
 
+		case SDL_RENDER_DEVICE_RESET:
+			this->HandleContextLost();
+			break;
+
 		case SDL_FINGERDOWN:
 		case SDL_FINGERUP:
 		case SDL_FINGERMOTION:

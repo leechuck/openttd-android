@@ -13,6 +13,7 @@
 
 #include "../stdafx.h"
 #include "../openttd.h"
+#include "../error_func.h"
 #include "../gfx_func.h"
 #include "../rev.h"
 #include "../blitter/factory.hpp"
@@ -54,6 +55,26 @@ static OGLProc GetOGLProcAddressCallback(const char *proc)
 
 bool VideoDriver_SDL_OpenGL::CreateMainWindow(uint w, uint h, uint flags)
 {
+	/* These must be set before creating the window. On Android the surface of the window is made again whenever
+	 * the app returns from the background, using the attributes of that moment. If those differ from the ones
+	 * the window and thus the context were created with, the context cannot be used with the new surface. */
+	SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
+	SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
+	SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
+	SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
+	SDL_GL_SetAttribute(SDL_GL_ACCELERATED_VISUAL, 1);
+#if defined(__ANDROID__)
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#else
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+#endif
+
+	if (IsVisibleSeverity(Facility::Driver, Severity::Trace2)) {
+		SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_DEBUG_FLAG);
+	}
+
 	return this->VideoDriver_SDL_Base::CreateMainWindow(w, h, flags | SDL_WINDOW_OPENGL);
 }
 
@@ -107,6 +128,30 @@ void VideoDriver_SDL_OpenGL::DestroyContext()
 	}
 }
 
+/**
+ * Create everything on the GPU again. Android can take the context away while the app is in the
+ * background; SDL then makes a new, empty one the current one before telling us about it.
+ */
+void VideoDriver_SDL_OpenGL::HandleContextLost()
+{
+	/* What was not uploaded yet is going to be drawn again anyway. */
+	this->dirty_rect = {};
+	this->anim_buffer = nullptr;
+	_screen.dst_ptr = nullptr;
+
+	OpenGLBackend::Destroy();
+	this->gl_context = SDL_GL_GetCurrentContext();
+	if (this->gl_context == nullptr) UserError("SDL2: The GL context was lost: {}", SDL_GetError());
+
+	ToggleVsync(_video_vsync);
+	auto error = OpenGLBackend::Create(&GetOGLProcAddressCallback, this->GetScreenSize());
+	if (error) UserError("SDL2: Can't restore the GL context: {}", *error);
+
+	int w, h;
+	SDL_GetWindowSize(this->sdl_window, &w, &h);
+	this->ClientSizeChanged(w, h, true);
+}
+
 void VideoDriver_SDL_OpenGL::ToggleVsync(bool vsync)
 {
 	SDL_GL_SetSwapInterval(vsync);
@@ -118,23 +163,6 @@ void VideoDriver_SDL_OpenGL::ToggleVsync(bool vsync)
  */
 std::optional<std::string_view> VideoDriver_SDL_OpenGL::AllocateContext()
 {
-	SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
-	SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
-	SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
-	SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
-	SDL_GL_SetAttribute(SDL_GL_ACCELERATED_VISUAL, 1);
-#if defined(__ANDROID__)
-	SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
-	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
-#else
-	SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-#endif
-
-	if (IsVisibleSeverity(Facility::Driver, Severity::Trace2)) {
-		SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_DEBUG_FLAG);
-	}
-
 	this->gl_context = SDL_GL_CreateContext(this->sdl_window);
 	if (this->gl_context == nullptr) return "SDL2: Can't activate GL context";
 

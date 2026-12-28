@@ -93,6 +93,9 @@ protected:
 	 */
 	virtual bool CreateMainWindow(uint w, uint h, uint flags = 0);
 
+	/** The system threw away everything on the GPU. */
+	virtual void HandleContextLost() {}
+
 private:
 	void LoopOnce();
 	void HandleDirectTouch(const SDL_TouchFingerEvent &ev);

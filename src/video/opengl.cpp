@@ -638,6 +638,9 @@ std::optional<std::string_view> OpenGLBackend::Init(const Dimension &screen_res)
 {
 	if (!BindBasicInfoProcs()) return "OpenGL not supported";
 
+	/* Errors from before, like of freeing what was in a lost context, are not about what is created here. */
+	for (int i = 0; i < 16 && _glGetError() != GL_NO_ERROR; i++) {}
+
 	/* Always query the supported OpenGL version as the current context might have changed. */
 	auto ver = GlGetString(GL_VERSION);
 	auto vend = GlGetString(GL_VENDOR);
