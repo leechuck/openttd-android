@@ -6,14 +6,14 @@ This is the regular desktop [OpenTTD](https://www.openttd.org) (the open source 
 
 [**Download the latest release**](https://github.com/psyycker/openttd-android/releases/latest) · [Nightly build](https://github.com/psyycker/openttd-android/releases/tag/nightly) · [Report a problem](https://github.com/psyycker/openttd-android/issues) · [Ideas and questions](https://github.com/psyycker/openttd-android/discussions)
 
-<!--
-SCREENSHOTS: put images in docs/android/screenshots/ and uncomment, for example:
+> **This is a fork** of [psyycker/openttd-android](https://github.com/psyycker/openttd-android), which made the Android app. It adds a 3D view, an interface for the phone and help with building; see [what this fork adds](../docs/android/FORK.md). It has no ready-made download: the links above lead to the original app, without these additions. To get them, [build it yourself](../os/android/README.md#building).
 
 <p align="center">
-  <img src="../docs/android/screenshots/game.png" width="45%">
-  <img src="../docs/android/screenshots/controls.png" width="45%">
+  <img src="../docs/android/screenshots/map.jpg" width="23%" alt="The 3D view with an airport, a railway and a factory">
+  <img src="../docs/android/screenshots/track.jpg" width="23%" alt="Planning a railway line, with its price and a Build button">
+  <img src="../docs/android/screenshots/menu.jpg" width="23%" alt="The menu, with large buttons near the thumb">
+  <img src="../docs/android/screenshots/industry.jpg" width="23%" alt="A mine with its station in the 3D view">
 </p>
--->
 
 ## What you get
 
