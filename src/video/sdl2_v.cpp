@@ -20,11 +20,15 @@
 #include "../framerate_type.h"
 #include "../window_func.h"
 #ifdef __ANDROID__
+#	include "../company_func.h"
 #	include "../network/network.h"
+#	include "../network/network_func.h"
 #	include "../saveload/saveload_func.h"
+#	include "../settings_func.h"
 #	include "../os/android/android.h"
 #endif
 #include "sdl2_v.h"
+#include "../touch_func.h"
 #include <SDL.h>
 #ifdef __EMSCRIPTEN__
 #	include <emscripten.h>
@@ -430,9 +434,45 @@ static void SaveBackgroundGame()
 	if (_game_mode == GameMode::Normal && !_networking) {
 		SaveOrLoad("background.sav", SaveLoadOperation::Save, DetailedFileType::GameFile, Subdirectory::Autosave, false);
 	}
+	/* The settings are otherwise only saved upon a regular exit, which is rare on Android. */
+	SaveToConfig();
+}
+
+static uint32_t _background_since = 0; ///< When the app went to the background.
+
+/**
+ * A server drops players it does not hear from, which is the case while the app is in the
+ * background. So when coming back after some time, join the same company again.
+ */
+static void RejoinServer()
+{
+	static constexpr uint32_t MAX_ABSENCE = 5000; ///< Milliseconds that can be caught up with.
+	if (!_networking || _network_server || _game_mode != GameMode::Normal) return;
+	if (SDL_GetTicks() - _background_since < MAX_ABSENCE) return;
+
+	NetworkClientConnectGame(_settings_client.network.last_joined, _local_company);
 }
 
 #endif
+
+/**
+ * Handle a finger touching the thing it wants to use, instead of moving a cursor.
+ * @param ev The event.
+ */
+void VideoDriver_SDL_Base::HandleDirectTouch(const SDL_TouchFingerEvent &ev)
+{
+	_touch.active = true;
+	_cursor.in_window = true;
+
+	float x = ev.x * _screen.width;
+	float y = ev.y * _screen.height;
+	switch (ev.type) {
+		case SDL_FINGERDOWN: this->gestures.Down(ev.fingerId, x, y, SDL_GetTicks()); break;
+		case SDL_FINGERMOTION: this->gestures.Move(ev.fingerId, x, y, SDL_GetTicks()); break;
+		case SDL_FINGERUP: this->gestures.Up(ev.fingerId, SDL_GetTicks()); break;
+		default: break;
+	}
+}
 
 bool VideoDriver_SDL_Base::PollEvent()
 {
@@ -446,6 +486,7 @@ bool VideoDriver_SDL_Base::PollEvent()
 			/* SDL repeats its last known mouse position when the window regains focus;
 			 * without a physical mouse that is (0, 0), which would move the trackpad cursor. */
 			if (this->touch_trackpad && ev.motion.xrel == 0 && ev.motion.yrel == 0) break;
+			_touch.active = false; // A physical mouse.
 #ifdef __ANDROID__
 			/* The mouse pointer cannot be warped on Android; it is captured while the cursor is fixed. */
 			this->SyncPointerCapture();
@@ -538,14 +579,24 @@ bool VideoDriver_SDL_Base::PollEvent()
 		case SDL_APP_DIDENTERBACKGROUND:
 			/* Android may kill the app at any moment while it is in the background, so save now.
 			 * SDL blocks in the next SDL_PollEvent until the app returns, which also pauses the game. */
+			this->gestures.Cancel();
 			SaveBackgroundGame();
+			_background_since = SDL_GetTicks();
+			break;
+
+		case SDL_APP_DIDENTERFOREGROUND:
+			RejoinServer();
 			break;
 #endif
 
 		case SDL_FINGERDOWN:
 		case SDL_FINGERUP:
 		case SDL_FINGERMOTION:
-			if (this->touch_trackpad) this->trackpad.HandleEvent(ev);
+			if (_touch.ui) {
+				this->HandleDirectTouch(ev.tfinger);
+			} else if (this->touch_trackpad) {
+				this->trackpad.HandleEvent(ev);
+			}
 			break;
 
 		case SDL_KEYDOWN: // Toggle full-screen on ALT + ENTER/F
@@ -654,6 +705,14 @@ std::optional<std::string_view> VideoDriver_SDL_Base::Initialize()
 	auto error = InitializeSDL();
 	if (error) return error;
 
+	float ddpi;
+	if (SDL_GetDisplayDPI(0, &ddpi, nullptr, nullptr) == 0 && ddpi > 0) _touch.density = ddpi / 160.0f;
+	this->gestures.SetDensity(_touch.density);
+#ifdef __ANDROID__
+	/* Needs to be known before the size of the interface is determined. */
+	_touch.ui = _touch.active = AndroidUseDirectTouch();
+#endif
+
 	FindResolutions();
 	Debug(Facility::Driver, Severity::Warning, "Resolution for display: {}x{}", _cur_resolution.width, _cur_resolution.height);
 
@@ -726,6 +785,8 @@ void VideoDriver_SDL_Base::InputLoop()
 
 	_ctrl_pressed  = !!(mod & KMOD_CTRL);
 	_shift_pressed = !!(mod & KMOD_SHIFT);
+	if (_touch.ctrl) _ctrl_pressed = true;
+	if (_touch.estimate) _shift_pressed = true;
 
 	/* Speedup when pressing tab, except when using ALT+TAB
 	 * to switch to another application. */
@@ -739,8 +800,17 @@ void VideoDriver_SDL_Base::InputLoop()
 
 	if (old_ctrl_pressed != _ctrl_pressed) HandleCtrlChanged();
 
-	if (this->touch_trackpad) this->trackpad.Tick();
+	if (_touch.ui) {
+		this->gestures.Tick(SDL_GetTicks());
+	} else if (this->touch_trackpad) {
+		this->trackpad.Tick();
+	}
 #ifdef __ANDROID__
+	if (AndroidUseDirectTouch() != _touch.ui) {
+		this->gestures.Cancel();
+		SetTouchInterface(AndroidUseDirectTouch());
+	}
+
 	this->SyncPointerCapture();
 
 	this->ScrollWithJoystick();

@@ -759,6 +759,12 @@ struct ScenarioEditorLandscapeGenerationWindow : Window {
 		}
 	}
 
+	/** @copydoc Window::IsPointPlacement */
+	bool IsPointPlacement() const override
+	{
+		return false;
+	}
+
 	void OnPlaceObject([[maybe_unused]] Point pt, TileIndex tile) override
 	{
 		switch (this->last_user_action) {

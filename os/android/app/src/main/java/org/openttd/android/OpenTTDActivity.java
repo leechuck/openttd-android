@@ -7,9 +7,11 @@
 
 package org.openttd.android;
 
+import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.Intent;
 import android.os.Bundle;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
@@ -43,6 +45,7 @@ public class OpenTTDActivity extends SDLActivity {
         }
         /* Must be done before the native code starts. */
         StorageLocation.applyForNative(this);
+        Controls.applyForNative(this);
         running = true;
         super.onCreate(savedInstanceState);
     }
@@ -124,6 +127,20 @@ public class OpenTTDActivity extends SDLActivity {
         if (settings != null) settings.onResume();
         if (controls == null && mLayout instanceof RelativeLayout) controls = new OnScreenControls(this, (RelativeLayout)mLayout);
         if (controls != null) controls.refresh();
+        if (running && Controls.getDirectTouch(this) && Controls.takeShowHelp(this)) {
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.touch_help_title)
+                    .setMessage(R.string.touch_help)
+                    .setPositiveButton(R.string.touch_help_ok, null)
+                    .show();
+        }
+    }
+
+    /** Called from the game (AndroidHapticTick in android_main.cpp), on the game thread. */
+    public void hapticTick() {
+        runOnUiThread(() -> {
+            if (mLayout != null) mLayout.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        });
     }
 
     /** The on-screen joystick and buttons over the game. */

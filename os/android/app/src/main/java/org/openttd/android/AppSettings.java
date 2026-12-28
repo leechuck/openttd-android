@@ -19,6 +19,8 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -104,6 +106,28 @@ final class AppSettings {
         controls.setTextAppearance(android.R.style.TextAppearance_DeviceDefault_Medium);
         controls.setPadding(0, pad, 0, pad / 2);
         layout.addView(controls);
+
+        RadioGroup touch = new RadioGroup(ui);
+        RadioButton direct = new RadioButton(ui);
+        direct.setId(View.generateViewId());
+        direct.setText(R.string.touch_direct);
+        touch.addView(direct);
+        RadioButton trackpad = new RadioButton(ui);
+        trackpad.setId(View.generateViewId());
+        trackpad.setText(R.string.touch_trackpad);
+        touch.addView(trackpad);
+        touch.check(Controls.getDirectTouch(activity) ? direct.getId() : trackpad.getId());
+        layout.addView(touch);
+
+        TextView touch_help = new TextView(ui);
+        touch_help.setText(Controls.getDirectTouch(activity) ? R.string.touch_help : R.string.trackpad_help);
+        touch_help.setPadding(0, pad / 2, 0, pad);
+        layout.addView(touch_help);
+        touch.setOnCheckedChangeListener((group, id) -> {
+            boolean is_direct = id == direct.getId();
+            Controls.setDirectTouch(activity, is_direct, host.isGameRunning());
+            touch_help.setText(is_direct ? R.string.touch_help : R.string.trackpad_help);
+        });
 
         TextView controls_intro = new TextView(ui);
         controls_intro.setText(host.canEditControls() ? R.string.controls_intro : R.string.controls_in_game);

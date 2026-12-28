@@ -52,6 +52,8 @@
 
 #include "widgets/industry_widget.h"
 
+#include "touch_func.h"
+
 #include "table/strings.h"
 
 #include <bitset>
@@ -1724,7 +1726,7 @@ public:
 							tc = ExtendedTextColour{TextColour::Grey, ExtendedTextColourFlag::Forced};
 						}
 					}
-					DrawString(ir, this->GetIndustryString(*it), tc);
+					DrawString(ir.WithHeight(this->resize.step_height).CentreToHeight(GetCharacterHeight(FontSize::Normal)), this->GetIndustryString(*it), tc);
 
 					ir.top += this->resize.step_height;
 				}
@@ -1754,6 +1756,7 @@ public:
 
 			case WID_ID_INDUSTRY_LIST: {
 				Dimension d = GetStringBoundingBox(STR_INDUSTRY_DIRECTORY_NONE);
+				d.height = std::max(d.height, TouchDp(TOUCH_ROW_DP));
 				fill.height = resize.height = d.height;
 				d.height *= 5;
 				d.width += padding.width;

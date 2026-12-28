@@ -25,6 +25,8 @@
 #include "table/strings.h"
 #include "table/string_colours.h"
 
+#include "touch_func.h"
+
 #include "safeguards.h"
 
 WidgetDimensions WidgetDimensions::scaled = {};
@@ -128,6 +130,14 @@ void SetupWidgetDimensions()
 	WidgetDimensions::scaled.hsep_indent  = ScaleGUITrad(WidgetDimensions::unscaled.hsep_indent);
 
 	_toolbar_image_size = GetToolbarMaximalImageSize();
+
+	if (_touch.ui) {
+		/* Make what is to be touched large enough for fingers. */
+		_toolbar_image_size = maxdim(_toolbar_image_size, {TouchDp(36), TouchDp(34)});
+		uint8_t row = static_cast<uint8_t>(std::min<uint>(TouchDp(4), UINT8_MAX));
+		WidgetDimensions::scaled.matrix.top = std::max(WidgetDimensions::scaled.matrix.top, row);
+		WidgetDimensions::scaled.matrix.bottom = std::max(WidgetDimensions::scaled.matrix.bottom, row);
+	}
 }
 
 /**
@@ -2670,6 +2680,7 @@ void NWidgetScrollbar::Draw(const Window *w)
 		vertical_dimension = maxdim(GetScaledSpriteSize(SPR_ARROW_UP), GetScaledSpriteSize(SPR_ARROW_DOWN));
 		vertical_dimension.width += WidgetDimensions::scaled.vscrollbar.Horizontal();
 		vertical_dimension.height += WidgetDimensions::scaled.vscrollbar.Vertical();
+		vertical_dimension = maxdim(vertical_dimension, {TouchDp(24), TouchDp(24)});
 	}
 	return vertical_dimension;
 }
@@ -2680,6 +2691,7 @@ void NWidgetScrollbar::Draw(const Window *w)
 		horizontal_dimension = maxdim(GetScaledSpriteSize(SPR_ARROW_LEFT), GetScaledSpriteSize(SPR_ARROW_RIGHT));
 		horizontal_dimension.width += WidgetDimensions::scaled.hscrollbar.Horizontal();
 		horizontal_dimension.height += WidgetDimensions::scaled.hscrollbar.Vertical();
+		horizontal_dimension = maxdim(horizontal_dimension, {TouchDp(24), TouchDp(24)});
 	}
 	return horizontal_dimension;
 }
@@ -2839,6 +2851,13 @@ void NWidgetLeaf::SetupSmallestSize(Window *w)
 			break;
 		}
 		case WWT_SHADEBOX: {
+			if (_touch.ui) {
+				/* Not worth the space of a button for a finger. */
+				size.width = 0;
+				fill.width = 0;
+				resize.width = 0;
+				break;
+			}
 			padding = {WidgetDimensions::scaled.shadebox.Horizontal(), WidgetDimensions::scaled.shadebox.Vertical()};
 			if (NWidgetLeaf::shadebox_dimension.width == 0) {
 				NWidgetLeaf::shadebox_dimension = maxdim(GetScaledSpriteSize(SPR_WINDOW_SHADE), GetScaledSpriteSize(SPR_WINDOW_UNSHADE));
@@ -2872,11 +2891,18 @@ void NWidgetLeaf::SetupSmallestSize(Window *w)
 				NWidgetLeaf::stickybox_dimension.width += padding.width;
 				NWidgetLeaf::stickybox_dimension.height += padding.height;
 			}
-			size = maxdim(size, NWidgetLeaf::stickybox_dimension);
+			size = maxdim(maxdim(size, NWidgetLeaf::stickybox_dimension), {TouchDp(32), TouchDp(30)});
 			break;
 		}
 
 		case WWT_DEFSIZEBOX: {
+			if (_touch.ui) {
+				/* Not worth the space of a button for a finger. */
+				size.width = 0;
+				fill.width = 0;
+				resize.width = 0;
+				break;
+			}
 			padding = {WidgetDimensions::scaled.defsizebox.Horizontal(), WidgetDimensions::scaled.defsizebox.Vertical()};
 			if (NWidgetLeaf::defsizebox_dimension.width == 0) {
 				NWidgetLeaf::defsizebox_dimension = GetScaledSpriteSize(SPR_WINDOW_DEFSIZE);
@@ -2894,7 +2920,7 @@ void NWidgetLeaf::SetupSmallestSize(Window *w)
 				NWidgetLeaf::resizebox_dimension.width += padding.width;
 				NWidgetLeaf::resizebox_dimension.height += padding.height;
 			}
-			size = maxdim(size, NWidgetLeaf::resizebox_dimension);
+			size = maxdim(maxdim(size, NWidgetLeaf::resizebox_dimension), {TouchDp(26), TouchDp(22)});
 			break;
 		}
 		case WWT_EDITBOX: {
@@ -2921,7 +2947,7 @@ void NWidgetLeaf::SetupSmallestSize(Window *w)
 			if (this->type == WWT_IMGBTN_2) d2 = maxdim(d2, GetScaledSpriteSize(this->widget_data.sprite + 1));
 			d2.width += padding.width;
 			d2.height += padding.height;
-			size = maxdim(size, d2);
+			size = maxdim(maxdim(size, d2), {TouchDp(30), TouchDp(26)});
 			break;
 		}
 
@@ -2955,7 +2981,7 @@ void NWidgetLeaf::SetupSmallestSize(Window *w)
 				NWidgetLeaf::closebox_dimension.width += padding.width;
 				NWidgetLeaf::closebox_dimension.height += padding.height;
 			}
-			size = maxdim(size, NWidgetLeaf::closebox_dimension);
+			size = maxdim(maxdim(size, NWidgetLeaf::closebox_dimension), {TouchDp(40), TouchDp(30)});
 			break;
 		}
 		case WWT_TEXTBTN:
@@ -2965,7 +2991,7 @@ void NWidgetLeaf::SetupSmallestSize(Window *w)
 			Dimension d2 = GetStringBoundingBox(GetStringForWidget(w, this), this->text_size);
 			d2.width += padding.width;
 			d2.height += padding.height;
-			size = maxdim(size, d2);
+			size = maxdim(maxdim(size, d2), {0, TouchDp(24)});
 			break;
 		}
 		case WWT_LABEL:
@@ -2992,7 +3018,7 @@ void NWidgetLeaf::SetupSmallestSize(Window *w)
 			padding = {WidgetDimensions::scaled.dropdowntext.Horizontal() + NWidgetLeaf::dropdown_dimension.width + WidgetDimensions::scaled.fullbevel.Horizontal(), WidgetDimensions::scaled.dropdowntext.Vertical()};
 			Dimension d2 = GetStringBoundingBox(GetStringForWidget(w, this), this->text_size);
 			d2.width += padding.width;
-			d2.height = std::max(d2.height + padding.height, NWidgetLeaf::dropdown_dimension.height);
+			d2.height = std::max({d2.height + padding.height, NWidgetLeaf::dropdown_dimension.height, TouchDp(24)});
 			size = maxdim(size, d2);
 			break;
 		}

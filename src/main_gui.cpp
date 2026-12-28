@@ -43,6 +43,8 @@
 #include "table/sprites.h"
 #include "table/strings.h"
 
+#include "touch_func.h"
+
 #include "safeguards.h"
 
 /**
@@ -580,9 +582,9 @@ void ShowVitalWindows()
 	AllocateToolbar();
 
 	/* Status bad only for normal games */
-	if (_game_mode == GameMode::Editor) return;
+	if (_game_mode != GameMode::Editor) ShowStatusBar();
 
-	ShowStatusBar();
+	ShowTouchBar();
 }
 
 /**

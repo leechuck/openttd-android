@@ -23,6 +23,7 @@ void ChangeWindowOwner(Owner old_owner, Owner new_owner);
 void ResizeWindow(Window *w, int x, int y, bool clamp_to_screen = true, bool schedule_resize = true);
 int PositionMainToolbar(Window *w);
 int PositionStatusbar(Window *w);
+void StartWindowDrag(Window *w);
 int PositionNewsMessage(Window *w);
 int PositionNetworkChatWindow(Window *w);
 

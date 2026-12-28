@@ -67,6 +67,7 @@ enum GenerateLandscapeWidgets : WidgetID {
 
 	WID_GL_CLIMATE_SEL_LABEL,           ///< NWID_SELECTION for snow or desert coverage label
 	WID_GL_CLIMATE_SEL_SELECTOR,        ///< NWID_SELECTION for snow or desert coverage selector
+	WID_GL_BORDERS_SEL,                 ///< NWID_SELECTION for the buttons of the map edges
 };
 
 /** Widgets of the #CreateScenarioWindow class. */

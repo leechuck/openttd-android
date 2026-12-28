@@ -89,6 +89,21 @@ static void SetupDirectories()
 	}
 }
 
+/** Whether to touch things directly instead of using the screen as a trackpad (see Controls.java). */
+static std::atomic<bool> _direct_touch = true;
+
+/** Called by Controls.nativeSetDirectTouch, on the Java UI thread. */
+extern "C" JNIEXPORT void JNICALL Java_org_openttd_android_Controls_nativeSetDirectTouch(JNIEnv *, jclass, jboolean direct)
+{
+	_direct_touch = direct == JNI_TRUE;
+}
+
+/** Whether to touch things directly instead of using the screen as a trackpad. */
+bool AndroidUseDirectTouch()
+{
+	return _direct_touch;
+}
+
 /** Whether the app settings asked for a restart, e.g. because the storage location changed. */
 static std::atomic<bool> _restart_requested = false;
 /** Whether the game quit to be restarted. */
@@ -181,6 +196,22 @@ static void RestartApp()
 	env->DeleteLocalRef(cls);
 }
 
+/** Give a short buzz, if the player has these enabled in Android; see OpenTTDActivity.hapticTick. */
+void AndroidHapticTick()
+{
+	JNIEnv *env = static_cast<JNIEnv *>(SDL_AndroidGetJNIEnv());
+	jobject activity = static_cast<jobject>(SDL_AndroidGetActivity());
+	if (env == nullptr || activity == nullptr) return;
+
+	jclass cls = env->GetObjectClass(activity);
+	jmethodID method = env->GetMethodID(cls, "hapticTick", "()V");
+	if (method != nullptr) env->CallVoidMethod(activity, method);
+	if (env->ExceptionCheck()) env->ExceptionClear();
+
+	env->DeleteLocalRef(cls);
+	env->DeleteLocalRef(activity);
+}
+
 /** Open the settings screen of the Android app (storage location, ...); see OpenTTDActivity.openAppSettings. */
 void ShowAndroidAppSettings()
 {
@@ -202,6 +233,7 @@ int main(int argc, char *argv[])
 {
 	RedirectStdioToLogcat();
 	SetupDirectories();
+	if (const char *touch = getenv("OPENTTD_DIRECT_TOUCH"); touch != nullptr) _direct_touch = touch[0] != '0';
 
 	/* Make sure our arguments contain only valid UTF-8 characters. */
 	std::vector<std::string_view> params;

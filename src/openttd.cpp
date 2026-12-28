@@ -713,8 +713,14 @@ int openttd_main(std::span<std::string_view> arguments)
 	if (!valid_graphics_set) {
 		BaseGraphics::SetSet(nullptr);
 
-		ErrorMessageData msg(GetEncodedString(STR_CONFIG_ERROR), GetEncodedString(STR_CONFIG_ERROR_INVALID_BASE_GRAPHICS_NOT_FOUND, graphics_set));
-		ScheduleErrorMessage(msg);
+#ifdef __ANDROID__
+		/* Earlier versions of the app came with OpenGFX; its successor is used now, which is no reason for an error. */
+		if (graphics_set != "OpenGFX")
+#endif
+		{
+			ErrorMessageData msg(GetEncodedString(STR_CONFIG_ERROR), GetEncodedString(STR_CONFIG_ERROR_INVALID_BASE_GRAPHICS_NOT_FOUND, graphics_set));
+			ScheduleErrorMessage(msg);
+		}
 	}
 
 	/* Initialize game palette */

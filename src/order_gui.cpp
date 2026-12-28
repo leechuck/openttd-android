@@ -37,6 +37,8 @@
 
 #include "widgets/order_widget.h"
 
+#include "touch_func.h"
+
 #include "table/strings.h"
 
 #include "safeguards.h"
@@ -797,8 +799,8 @@ public:
 	{
 		switch (widget) {
 			case WID_O_ORDER_LIST:
-				fill.height = resize.height = GetCharacterHeight(FontSize::Normal);
-				size.height = 6 * resize.height + padding.height;
+				fill.height = resize.height = std::max<uint>(GetCharacterHeight(FontSize::Normal), TouchDp(TOUCH_ROW_DP));
+				size.height = (_touch.ui ? 4 : 6) * resize.height + padding.height;
 				break;
 
 			case WID_O_COND_VARIABLE: {
@@ -1117,6 +1119,7 @@ public:
 		}
 
 		/* Draw the orders. */
+		y += (line_height - GetCharacterHeight(FontSize::Normal)) / 2;
 		while (i < num_orders) {
 			/* Don't draw anything if it extends past the end of the window. */
 			if (!this->vscroll->IsVisible(i)) break;

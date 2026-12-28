@@ -381,6 +381,93 @@ STR_GROUP_BY_SHARED_ORDERS                                      :Shared orders
 STR_GOTO_ORDER_VIEW                                             :{BLACK}Orders
 STR_GOTO_ORDER_VIEW_TOOLTIP                                     :{BLACK}Open the order view
 
+# Touch bar, for playing with the fingers
+STR_TOUCH_BAR_CTRL                                              :{BLACK}Ctrl
+STR_TOUCH_BAR_ESTIMATE                                          :{BLACK}Cost?
+STR_TOUCH_BAR_STOP                                              :{WHITE}Stop tool
+STR_TOUCH_BAR_CLOSE                                             :{WHITE}Close
+STR_TOUCH_BAR_CTRL_TOOLTIP                                      :{BLACK}Works like holding the Ctrl key: tap to switch on, tap again to switch off. Changes what many tools and buttons do, e.g. removing signals or sharing orders
+STR_TOUCH_BAR_ESTIMATE_TOOLTIP                                  :{BLACK}While switched on, building only shows what it would cost
+STR_TOUCH_BAR_TIPS                                              :{WHITE}Tips
+STR_TOUCH_BAR_STOP_TOOLTIP                                      :{BLACK}Put away the selected tool, or close the window in front. When there is nothing to close: show what you could improve
+
+# Advisor and station report
+STR_GRAPH_MENU_ADVISOR                                          :What can I improve?
+STR_ADVISOR_CAPTION                                             :{WHITE}What can I improve?
+STR_ADVISOR_LIST_TOOLTIP                                        :{BLACK}Tap a suggestion to go there
+STR_ADVISOR_REFRESH                                             :{BLACK}Look again
+STR_ADVISOR_REFRESH_TOOLTIP                                     :{BLACK}The suggestions are only updated when you ask for it
+STR_ADVISOR_NOTHING                                             :{BLACK}Nothing to improve was found. Well done!
+STR_ADVISOR_LOAN                                                :{BLACK}You have plenty of money. Paying back your loan of {CURRENCY_LONG} saves the interest
+STR_ADVISOR_INDUSTRY                                            :{WHITE}{INDUSTRY}{BLACK} produced {CARGO_LONG} last month, and nobody collects it. {INDUSTRY} accepts it, {NUM} tiles away
+STR_ADVISOR_VEHICLE_LOST                                        :{WHITE}{VEHICLE}{BLACK} can't find its way. Check for missing track, one-way signals, and its orders
+STR_ADVISOR_VEHICLE_ORDERS                                      :{WHITE}{VEHICLE}{BLACK} needs at least two orders to earn money
+STR_ADVISOR_VEHICLE_OLD                                         :{WHITE}{VEHICLE}{BLACK} is very old, and breaks down more and more. Replace it
+STR_ADVISOR_VEHICLE_LOSES                                       :{WHITE}{VEHICLE}{BLACK} lost {CURRENCY_LONG} last year. Give it a longer route or more cargo, or sell it
+STR_ADVISOR_VEHICLE_SERVICE                                     :{WHITE}{VEHICLE}{BLACK} breaks down often. Build a depot along its route, so it gets serviced
+STR_ADVISOR_STATION_QUEUE                                       :{WHITE}{STATION}{BLACK}: {NUM} trains are waiting for a platform. Add platforms, or build a drive-through station
+STR_ADVISOR_STATION_RATING                                      :{WHITE}{STATION}{BLACK}: only {2:NUM}% rating for {1:STRING}. {3:RAW_STRING}
+STR_ADVISOR_CARGO_NEVER                                         :{ORANGE}No vehicle has ever come for this cargo
+STR_ADVISOR_CARGO_PICKUP                                        :{ORANGE}Vehicles come too rarely: add some, or let one always wait with the order "full load"
+STR_ADVISOR_CARGO_WAITING                                       :{ORANGE}Too much is waiting: use more or longer vehicles
+STR_ADVISOR_CARGO_SPEED                                         :{ORANGE}Faster vehicles would help most
+STR_ADVISOR_CARGO_AGE                                           :{ORANGE}Newer vehicles would help most
+
+STR_STATION_VIEW_REPORT                                         :{BLACK}Report
+STR_STATION_VIEW_REPORT_TOOLTIP                                 :{BLACK}Show how well this station does, why, and how much cargo passes through
+STR_STATION_REPORT_CAPTION                                      :{WHITE}{STATION}: Report
+STR_STATION_REPORT_OVERALL                                      :{WHITE}Overall: {RAW_STRING} ({NUM}%)
+STR_STATION_REPORT_NO_CARGO                                     :{BLACK}No vehicle has collected cargo here yet, so there is no rating
+STR_STATION_REPORT_VEHICLES                                     :{BLACK}Vehicles that stop here: {ORANGE}{NUM}
+STR_STATION_REPORT_PLATFORMS                                    :{BLACK}Platforms: {ORANGE}{NUM}{BLACK}, in use: {ORANGE}{NUM}{BLACK}, trains waiting outside: {ORANGE}{NUM}
+STR_STATION_REPORT_MORE_PLATFORMS                               :{ORANGE}More platforms, or a layout with room for waiting trains, would help
+STR_STATION_REPORT_CARGO                                        :{WHITE}{STRING}: {RAW_STRING} ({NUM}%)
+STR_STATION_REPORT_CARGO_DELIVERED                              :{WHITE}{STRING}: delivered here
+STR_STATION_REPORT_CUSTOM                                       :{BLACK}Calculated by a NewGRF: {ORANGE}{NUM}%
+STR_STATION_REPORT_PICKUP                                       :{BLACK}Regular collection: {ORANGE}{NUM}% {BLACK}of {NUM}% (last {NUM} day{P "" s} ago)
+STR_STATION_REPORT_WAITING                                      :{BLACK}Little cargo waiting: {ORANGE}{NUM}% {BLACK}of {NUM}% (now {COMMA})
+STR_STATION_REPORT_SPEED                                        :{BLACK}Fast vehicles: {ORANGE}{NUM}% {BLACK}of {NUM}%
+STR_STATION_REPORT_AGE                                          :{BLACK}New vehicles: {ORANGE}{NUM}% {BLACK}of {NUM}%
+STR_STATION_REPORT_STATUE                                       :{BLACK}Statue in town: {ORANGE}{NUM}% {BLACK}of {NUM}%
+STR_STATION_REPORT_ARRIVING                                     :{BLACK}Arrives per month: {ORANGE}{CARGO_LONG}
+STR_STATION_REPORT_LEAVING                                      :{BLACK}Leaves per month: {ORANGE}{CARGO_LONG}{BLACK}, vehicles are {ORANGE}{NUM}%{BLACK} full
+
+# Ready-made layouts
+STR_RAIL_TOOLBAR_TOOLTIP_DESIGNS                                :{BLACK}Ready-made stations and junctions, with tracks and signals
+STR_RAIL_DESIGN_CAPTION                                         :{WHITE}Ready-made Layouts
+STR_RAIL_DESIGN_TYPE_TOOLTIP                                    :{BLACK}Select what to build
+STR_RAIL_DESIGN_PREVIEW_TOOLTIP                                 :{BLACK}Yellow arrows: trains arrive here. White arrows: trains leave here. Red: signals, pointing the way the trains go
+STR_RAIL_DESIGN_TRACKS                                          :{BLACK}Platforms: {ORANGE}{NUM}
+STR_RAIL_DESIGN_TRACKS_PER_DIRECTION                            :{BLACK}Platforms per direction: {ORANGE}{NUM}
+STR_RAIL_DESIGN_TRACKS_TOOLTIP                                  :{BLACK}Number of platforms. As a rule of thumb, one platform handles two or three trains that keep coming back
+STR_RAIL_DESIGN_LENGTH                                          :{BLACK}Train length: {ORANGE}{NUM}{NBSP}tile{P "" s}
+STR_RAIL_DESIGN_LENGTH_TOOLTIP                                  :{BLACK}Length of your longest train. An engine or wagon usually takes half a tile
+STR_RAIL_DESIGN_LESS                                            :{BLACK}-
+STR_RAIL_DESIGN_MORE                                            :{BLACK}+
+STR_RAIL_DESIGN_ROTATE                                          :{BLACK}Rotate
+STR_RAIL_DESIGN_ROTATE_TOOLTIP                                  :{BLACK}Make a quarter turn
+STR_RAIL_DESIGN_FLIP                                            :{BLACK}Mirror
+STR_RAIL_DESIGN_FLIP_TOOLTIP                                    :{BLACK}Build the mirror image, e.g. for trains that keep to the left
+STR_ERROR_CAN_T_BUILD_RAIL_DESIGN                               :{WHITE}Can't build this layout here...
+
+###length 7
+STR_RAIL_DESIGN_NAME_TERMINUS                                   :Terminus
+STR_RAIL_DESIGN_NAME_RORO                                       :Drive-through (ro-ro)
+STR_RAIL_DESIGN_NAME_RORO_WAITING                               :Busy drive-through
+STR_RAIL_DESIGN_NAME_DRIVE_THROUGH                              :Station on a double track
+STR_RAIL_DESIGN_NAME_PASSING_LOOP                               :Passing loop
+STR_RAIL_DESIGN_NAME_JUNCTION                                   :Junction
+STR_RAIL_DESIGN_NAME_DEPOT                                      :Depot at the line
+
+###length 7
+STR_RAIL_DESIGN_TEXT_TERMINUS                                   :{BLACK}For the end of a line. Compact and cheap, but arriving and leaving trains get in each other's way. Good for up to about 4 platforms.
+STR_RAIL_DESIGN_TEXT_RORO                                       :{BLACK}Trains come in at one end and leave at the other, so they rarely wait for each other. Lead the exit back to your line in a loop.
+STR_RAIL_DESIGN_TEXT_RORO_WAITING                               :{BLACK}For many trains. There is room for one to wait before the platforms, and one after them, without blocking the line or the station.
+STR_RAIL_DESIGN_TEXT_DRIVE_THROUGH                              :{BLACK}For a stop halfway along a double track. Each direction has its own platforms.
+STR_RAIL_DESIGN_TEXT_PASSING_LOOP                               :{BLACK}Lets several trains share a single track. Build one every now and then, longer than your longest train.
+STR_RAIL_DESIGN_TEXT_JUNCTION                                   :{BLACK}Connects a branch to a double track, in all directions. The exits have room for a whole train, so none stops on the crossing.
+STR_RAIL_DESIGN_TEXT_DEPOT                                      :{BLACK}For servicing trains along a one-way track. Trains that are not serviced break down more often.
+
 # Tooltips for the main toolbar
 ###length 31
 STR_TOOLBAR_TOOLTIP_PAUSE_GAME                                  :{BLACK}Pause game

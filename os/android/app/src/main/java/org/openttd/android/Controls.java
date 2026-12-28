@@ -9,10 +9,14 @@ package org.openttd.android;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.util.Log;
 
 /**
- * Settings for the touch controls of older versions of the app; only read to
- * create the first ControlLayout, which replaces them.
+ * Settings for the touch controls: how touching works, and the on-screen
+ * controls of older versions of the app. The latter are only read to create the
+ * first ControlLayout, which replaces them.
  */
 final class Controls {
     private static final String PREFS = "controls";
@@ -25,7 +29,39 @@ final class Controls {
     /** Which bottom corner the on-screen controls are in, e.g. for left or right handed play. */
     enum Side { LEFT, RIGHT }
 
+    private static final String KEY_DIRECT_TOUCH = "direct_touch";
+    private static final String KEY_HELP_SHOWN = "touch_help_shown";
+
     private Controls() {}
+
+    private static native void nativeSetDirectTouch(boolean direct);
+
+    /** Whether things are touched directly, instead of using the screen as a trackpad to move a cursor. */
+    static boolean getDirectTouch(Context context) {
+        return prefs(context).getBoolean(KEY_DIRECT_TOUCH, true);
+    }
+
+    /** Change the way of touching; applies to the running game immediately. */
+    static void setDirectTouch(Context context, boolean direct, boolean game_running) {
+        prefs(context).edit().putBoolean(KEY_DIRECT_TOUCH, direct).apply();
+        if (game_running) nativeSetDirectTouch(direct);
+    }
+
+    /** Tell the native code about the way of touching; must be called before it starts. */
+    static void applyForNative(Context context) {
+        try {
+            Os.setenv("OPENTTD_DIRECT_TOUCH", getDirectTouch(context) ? "1" : "0", true);
+        } catch (ErrnoException e) {
+            Log.e("OpenTTD", "Cannot pass on the touch setting", e);
+        }
+    }
+
+    /** Whether the explanation of the gestures still has to be shown; true only once. */
+    static boolean takeShowHelp(Context context) {
+        if (prefs(context).getBoolean(KEY_HELP_SHOWN, false)) return false;
+        prefs(context).edit().putBoolean(KEY_HELP_SHOWN, true).apply();
+        return true;
+    }
 
     private static SharedPreferences prefs(Context context) {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);

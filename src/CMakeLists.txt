@@ -56,6 +56,8 @@ add_files(
 )
 
 add_files(
+    advisor_gui.cpp
+    advisor_gui.h
     aircraft.h
     aircraft_cmd.cpp
     aircraft_cmd.h
@@ -380,6 +382,12 @@ add_files(
     rail.h
     rail_cmd.cpp
     rail_cmd.h
+    rail_design.cpp
+    rail_design.h
+    rail_design_build.cpp
+    rail_design_build.h
+    rail_design_gui.cpp
+    rail_design_gui.h
     rail_gui.cpp
     rail_gui.h
     rail_map.h
@@ -476,6 +484,7 @@ add_files(
     station_kdtree.h
     station_layout_type.h
     station_map.h
+    station_rating.h
     station_type.h
     statusbar_gui.cpp
     statusbar_gui.h
@@ -550,6 +559,10 @@ add_files(
     town_gui.cpp
     town_kdtree.h
     town_map.h
+    touch_func.h
+    touch_gesture.cpp
+    touch_gesture.h
+    touch_gui.cpp
     town_type.h
     townname.cpp
     townname_func.h

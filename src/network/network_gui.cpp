@@ -8,6 +8,7 @@
 /** @file network_gui.cpp Implementation of the Network related GUIs. */
 
 #include "../stdafx.h"
+#include "../touch_func.h"
 #include "../string_func.h"
 #include "../strings_func.h"
 #include "../fios.h"
@@ -453,6 +454,7 @@ public:
 		this->FinishInitNested(NetworkWindowNumber::Game);
 
 		this->querystrings[WID_NG_CLIENT] = &this->name_editbox;
+		SetDefaultTouchClientName();
 		this->name_editbox.text.Assign(_settings_client.network.client_name);
 
 		this->querystrings[WID_NG_FILTER] = &this->filter_editbox;
@@ -474,6 +476,9 @@ public:
 		this->servers.SetSortFuncs(NetworkGameWindow::sorter_funcs);
 		this->servers.SetFilterFuncs(NetworkGameWindow::filter_funcs);
 		this->servers.ForceRebuild();
+
+		/* On touch screens show the public servers right away. */
+		if (_touch.ui) this->OnClick({}, WID_NG_SEARCH_INTERNET, 1);
 	}
 
 	/** Save the last sorting state. */

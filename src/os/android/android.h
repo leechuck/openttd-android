@@ -11,6 +11,8 @@
 #define ANDROID_H
 
 void ShowAndroidAppSettings();
+bool AndroidUseDirectTouch();
+void AndroidHapticTick();
 bool AndroidRestartRequested();
 void AndroidGetJoystick(float &x, float &y);
 bool AndroidPopMouseButtonEvent(int &button, bool &down);

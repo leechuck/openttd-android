@@ -76,6 +76,7 @@ void HandleCtrlChanged();
 void HandleMouseEvents();
 bool HandleTouchPan(Point delta);
 void HandleBackButton();
+bool HasBackAction();
 void HandleTouchZoom(bool in);
 void HandleJoystickScroll(Point delta);
 void UpdateWindows();

@@ -10,6 +10,7 @@ add_test_files(
     mock_fontcache.h
     mock_spritecache.cpp
     mock_spritecache.h
+    rail_design.cpp
     string_builder.cpp
     string_consumer.cpp
     string_inplace.cpp
@@ -19,5 +20,6 @@ add_test_files(
     test_script_admin.cpp
     test_window_desc.cpp
     tilearea.cpp
+    touch_gesture.cpp
     utf8.cpp
 )

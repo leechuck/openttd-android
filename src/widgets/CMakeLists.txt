@@ -1,4 +1,5 @@
 add_files(
+    advisor_widget.h
     ai_widget.h
     airport_widget.h
     autoreplace_widget.h
@@ -40,6 +41,7 @@ add_files(
     order_widget.h
     osk_widget.h
     picker_widget.h
+    rail_design_widget.h
     rail_widget.h
     road_widget.h
     screenshot_widget.h
@@ -54,6 +56,7 @@ add_files(
     terraform_widget.h
     timetable_widget.h
     toolbar_widget.h
+    touch_widget.h
     town_widget.h
     transparency_widget.h
     tree_widget.h

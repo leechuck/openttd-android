@@ -8,6 +8,7 @@
 /** @file toolbar_gui.cpp Code related to the (main) toolbar. */
 
 #include "stdafx.h"
+#include "advisor_gui.h"
 #include "core/geometry_func.hpp"
 #include "gui.h"
 #include "spritecache.h"
@@ -79,6 +80,8 @@
 
 #include "dropdown_common_type.h"
 
+#include "touch_func.h"
+
 #include "safeguards.h"
 
 
@@ -123,6 +126,7 @@ public:
 static DropDownOptions GetToolbarDropDownOptions(DropDownOptions options = {})
 {
 	if (_settings_client.gui.toolbar_dropdown_autoselect) options.Set(DropDownOption::InstantClose).Reset(DropDownOption::Filterable);
+	if (_touch.ui) options.Reset(DropDownOption::Filterable); // Scrolling is easier than typing, and it leaves more space.
 	return options;
 }
 
@@ -672,6 +676,7 @@ static CallBackFunction MenuClickGoal(int index)
  * Enum for the League Toolbar's and Graph Toolbar's related buttons.
  * Use continuous numbering as League Toolbar can be combined into the Graph Toolbar.
  */
+static const int GRMN_ADVISOR = -100;                 ///< Show suggestions what to improve
 static const int GRMN_OPERATING_PROFIT_GRAPH = -1;    ///< Show operating profit graph
 static const int GRMN_INCOME_GRAPH = -2;              ///< Show income graph
 static const int GRMN_DELIVERED_CARGO_GRAPH = -3;     ///< Show delivered cargo graph
@@ -701,6 +706,7 @@ static CallBackFunction ToolbarGraphsClick(Window *w)
 {
 	DropDownList list;
 
+	list.push_back(MakeDropDownListStringItem(STR_GRAPH_MENU_ADVISOR, GRMN_ADVISOR));
 	list.push_back(MakeDropDownListStringItem(STR_GRAPH_MENU_OPERATING_PROFIT_GRAPH, GRMN_OPERATING_PROFIT_GRAPH));
 	list.push_back(MakeDropDownListStringItem(STR_GRAPH_MENU_INCOME_GRAPH, GRMN_INCOME_GRAPH));
 	list.push_back(MakeDropDownListStringItem(STR_GRAPH_MENU_DELIVERED_CARGO_GRAPH, GRMN_DELIVERED_CARGO_GRAPH));
@@ -734,6 +740,7 @@ static CallBackFunction ToolbarLeagueClick(Window *w)
 static CallBackFunction MenuClickGraphsOrLeague(int index)
 {
 	switch (index) {
+		case GRMN_ADVISOR: ShowAdvisor(); break;
 		case GRMN_OPERATING_PROFIT_GRAPH: ShowOperatingProfitGraph(); break;
 		case GRMN_INCOME_GRAPH: ShowIncomeGraph(); break;
 		case GRMN_DELIVERED_CARGO_GRAPH: ShowDeliveredCargoGraph(); break;
@@ -1469,6 +1476,7 @@ public:
 		/* Now assign the widgets to their rightful place */
 		uint position = 0; // Place to put next child relative to origin of the container.
 		uint spacer_space = std::max(0, (int)given_width - (int)(button_count * this->smallest_x)); // Remaining spacing for 'spacer' widgets
+		if (_touch.ui) spacer_space = std::min<uint>(spacer_space, spacer_count * TouchDp(6)); // Wide buttons are more useful than wide gaps.
 		uint button_space = given_width - spacer_space; // Remaining spacing for the buttons
 		uint spacer_i = 0;
 		uint button_i = 0;
@@ -1836,6 +1844,10 @@ class NWidgetMainToolbarContainer : public NWidgetToolbarContainer {
 
 		/* If at least BIGGEST_ARRANGEMENT fit, just spread all the buttons nicely */
 		uint full_buttons = std::max(CeilDiv(width, this->smallest_x), SMALLEST_ARRANGEMENT);
+		if (_touch.ui && width < lengthof(arrange_all) * this->smallest_x) {
+			/* Two pages with buttons that are large enough are better than one with small ones. */
+			full_buttons = Clamp(width / this->smallest_x, SMALLEST_ARRANGEMENT, BIGGEST_ARRANGEMENT);
+		}
 		if (full_buttons > BIGGEST_ARRANGEMENT) {
 			_toolbar_mode = ToolbarMode::Normal;
 			button_count = arrangeable_count = lengthof(arrange_all);

@@ -41,6 +41,7 @@
 #include "elrail_func.h"
 #include "station_base.h"
 #include "station_func.h"
+#include "station_rating.h"
 #include "station_kdtree.h"
 #include "roadstop_base.h"
 #include "newgrf_railtype.h"
@@ -3961,6 +3962,66 @@ static void TruncateCargo(const CargoSpec *cs, GoodsEntry *ge, uint amount = UIN
 }
 
 /**
+ * Calculate what the rating of a cargo consists of.
+ * @param st The station.
+ * @param cs The cargo.
+ * @param ge The state of the cargo at the station.
+ * @return The parts of the rating.
+ */
+StationRating GetStationRating(const Station *st, const CargoSpec *cs, const GoodsEntry *ge)
+{
+	StationRating result;
+
+	if (cs->callback_mask.Test(CargoCallbackMask::StationRatingCalc)) {
+		/* Perform custom station rating. If it succeeds the speed, days in transit and
+		 * waiting cargo ratings must not be executed. */
+
+		/* NewGRFs expect last speed to be 0xFF when no vehicle has arrived yet. */
+		uint last_speed = ge->HasVehicleEverTriedLoading() ? ge->last_speed : 0xFF;
+
+		uint32_t var18 = ClampTo<uint8_t>(ge->time_since_pickup)
+			| (ClampTo<uint16_t>(ge->max_waiting_cargo) << 8)
+			| (ClampTo<uint8_t>(last_speed) << 24);
+		/* Convert to the 'old' vehicle types */
+		uint32_t var10 = (st->last_vehicle_type == VehicleType::Invalid) ? 0x0 : (to_underlying(st->last_vehicle_type) + 0x10);
+		uint16_t callback = GetCargoCallback(CBID_CARGO_STATION_RATING_CALC, var10, var18, cs);
+		if (callback != CALLBACK_FAILED) {
+			int rating = GB(callback, 0, 14);
+
+			/* Simulate a 15 bit signed value */
+			if (HasBit(callback, 14)) rating -= 0x4000;
+			result.custom = rating;
+		}
+	}
+
+	int b = ge->last_speed - 85;
+	if (b >= 0) result.speed = b >> 2;
+
+	uint8_t waittime = ge->time_since_pickup;
+	if (st->last_vehicle_type == VehicleType::Ship) waittime >>= 2;
+	if (waittime <= 21) result.pickup += 25;
+	if (waittime <= 12) result.pickup += 25;
+	if (waittime <= 6) result.pickup += 45;
+	if (waittime <= 3) result.pickup += 35;
+
+	result.waiting = StationRating::MIN_WAITING;
+	if (ge->max_waiting_cargo <= 1500) result.waiting += 55;
+	if (ge->max_waiting_cargo <= 1000) result.waiting += 35;
+	if (ge->max_waiting_cargo <= 600) result.waiting += 10;
+	if (ge->max_waiting_cargo <= 300) result.waiting += 20;
+	if (ge->max_waiting_cargo <= 100) result.waiting += 10;
+
+	if (Company::IsValidID(st->owner) && st->town->statues.Test(st->owner)) result.statue = StationRating::MAX_STATUE;
+
+	uint8_t age = ge->last_age;
+	if (age < 3) result.age += 10;
+	if (age < 2) result.age += 10;
+	if (age < 1) result.age += 13;
+
+	return result;
+}
+
+/**
  * Periodic update of a station's rating.
  * @param st The station to update.
  */
@@ -3996,8 +4057,6 @@ static void UpdateStationRating(Station *st)
 			continue;
 		}
 
-		bool skip = false;
-		int rating = 0;
 		uint waiting = ge->AvailableCount();
 
 		/* num_dests is at least 1 if there is any cargo as
@@ -4013,56 +4072,8 @@ static void UpdateStationRating(Station *st)
 		 */
 		uint waiting_avg = waiting / (num_dests + 1);
 
-		if (_cheats.station_rating.value) {
-			ge->rating = rating = MAX_STATION_RATING;
-			skip = true;
-		} else if (cs->callback_mask.Test(CargoCallbackMask::StationRatingCalc)) {
-			/* Perform custom station rating. If it succeeds the speed, days in transit and
-			 * waiting cargo ratings must not be executed. */
-
-			/* NewGRFs expect last speed to be 0xFF when no vehicle has arrived yet. */
-			uint last_speed = ge->HasVehicleEverTriedLoading() ? ge->last_speed : 0xFF;
-
-			uint32_t var18 = ClampTo<uint8_t>(ge->time_since_pickup)
-				| (ClampTo<uint16_t>(ge->max_waiting_cargo) << 8)
-				| (ClampTo<uint8_t>(last_speed) << 24);
-			/* Convert to the 'old' vehicle types */
-			uint32_t var10 = (st->last_vehicle_type == VehicleType::Invalid) ? 0x0 : (to_underlying(st->last_vehicle_type) + 0x10);
-			uint16_t callback = GetCargoCallback(CBID_CARGO_STATION_RATING_CALC, var10, var18, cs);
-			if (callback != CALLBACK_FAILED) {
-				skip = true;
-				rating = GB(callback, 0, 14);
-
-				/* Simulate a 15 bit signed value */
-				if (HasBit(callback, 14)) rating -= 0x4000;
-			}
-		}
-
-		if (!skip) {
-			int b = ge->last_speed - 85;
-			if (b >= 0) rating += b >> 2;
-
-			uint8_t waittime = ge->time_since_pickup;
-			if (st->last_vehicle_type == VehicleType::Ship) waittime >>= 2;
-			if (waittime <= 21) rating += 25;
-			if (waittime <= 12) rating += 25;
-			if (waittime <= 6) rating += 45;
-			if (waittime <= 3) rating += 35;
-
-			rating -= 90;
-			if (ge->max_waiting_cargo <= 1500) rating += 55;
-			if (ge->max_waiting_cargo <= 1000) rating += 35;
-			if (ge->max_waiting_cargo <= 600) rating += 10;
-			if (ge->max_waiting_cargo <= 300) rating += 20;
-			if (ge->max_waiting_cargo <= 100) rating += 10;
-		}
-
-		if (Company::IsValidID(st->owner) && st->town->statues.Test(st->owner)) rating += 26;
-
-		uint8_t age = ge->last_age;
-		if (age < 3) rating += 10;
-		if (age < 2) rating += 10;
-		if (age < 1) rating += 13;
+		if (_cheats.station_rating.value) ge->rating = MAX_STATION_RATING;
+		int rating = _cheats.station_rating.value ? MAX_STATION_RATING : GetStationRating(st, cs, ge).Total();
 
 		{
 			int or_ = ge->rating; // old rating

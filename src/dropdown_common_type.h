@@ -18,6 +18,7 @@
 #include "string_func.h"
 #include "stringfilter_type.h"
 #include "strings_func.h"
+#include "touch_func.h"
 #include "window_gui.h"
 
 #include "table/strings.h"
@@ -79,7 +80,7 @@ public:
 
 	uint Height() const override
 	{
-		return std::max<uint>(this->dim.height, this->TBase::Height());
+		return std::max({static_cast<uint>(this->dim.height), static_cast<uint>(this->TBase::Height()), TouchDp(30)});
 	}
 
 	uint Width() const override { return this->dim.width + this->TBase::Width(); }

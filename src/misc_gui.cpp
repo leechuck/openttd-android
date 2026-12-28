@@ -41,6 +41,8 @@
 
 #include "table/strings.h"
 
+#include "touch_func.h"
+
 #include "safeguards.h"
 
 
@@ -630,6 +632,11 @@ struct TooltipsWindow : public Window
 		 * go below window, flip it so it is shown above the cursor */
 		pt.y = SoftClamp(_cursor.pos.y + _cursor.total_size.y + _cursor.total_offs.y + 5, scr_top, scr_bot);
 		if (pt.y + sm_height > scr_bot) pt.y = std::min(_cursor.pos.y + _cursor.total_offs.y - 5, scr_bot) - sm_height;
+		if (_touch.active) {
+			/* Keep clear of the finger, preferably above it. */
+			pt.y = _cursor.pos.y - static_cast<int>(TouchDp(44)) - sm_height;
+			if (pt.y < 0) pt.y = _cursor.pos.y + TouchDp(44);
+		}
 		pt.x = sm_width >= _screen.width ? 0 : SoftClamp(_cursor.pos.x - (sm_width >> 1), 0, _screen.width - sm_width);
 
 		return pt;

@@ -8,6 +8,7 @@
 /** @file network_client.cpp Client part of the network protocol. */
 
 #include "../stdafx.h"
+#include "../touch_func.h"
 #include "network_gui.h"
 #include "../saveload/saveload_func.h"
 #include "../saveload/saveload_filter.h"
@@ -1320,6 +1321,16 @@ bool NetworkValidateClientName(std::string &client_name)
 }
 
 /**
+ * Make up a name for players on touch screens that did not enter one, so they can join
+ * a game without having to type first. They can change it at any time.
+ */
+void SetDefaultTouchClientName()
+{
+	if (!_touch.ui || !_settings_client.network.client_name.empty()) return;
+	_settings_client.network.client_name = fmt::format("Player {}", 1000 + InteractiveRandomRange(9000));
+}
+
+/**
  * Convenience method for NetworkValidateClientName on _settings_client.network.client_name.
  * It trims the client name and checks whether it is empty. When it is empty
  * an error message is shown to the GUI user.
@@ -1328,6 +1339,7 @@ bool NetworkValidateClientName(std::string &client_name)
  */
 bool NetworkValidateOurClientName()
 {
+	SetDefaultTouchClientName();
 	return NetworkValidateClientName(_settings_client.network.client_name);
 }
 

@@ -666,6 +666,20 @@ struct BuildRoadToolbarWindow : Window {
 		return Window::OnHotkey(hotkey);
 	}
 
+	/** @copydoc Window::IsPointPlacement */
+	bool IsPointPlacement() const override
+	{
+		switch (this->last_started_action) {
+			case WID_ROT_DEPOT:
+			case WID_ROT_BUILD_WAYPOINT:
+			case WID_ROT_BUILD_TUNNEL:
+				return true;
+
+			default:
+				return false;
+		}
+	}
+
 	void OnPlaceObject([[maybe_unused]] Point pt, TileIndex tile) override
 	{
 		_remove_button_clicked = this->IsWidgetLowered(WID_ROT_REMOVE);

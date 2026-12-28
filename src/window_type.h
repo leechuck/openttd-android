@@ -81,6 +81,24 @@ enum class WindowClass : uint16_t {
 	Statusbar,
 
 	/**
+	 * Touch bar (modifiers and stop button for touch screens); %Window numbers:
+	 *   - 0 = #TouchBarWidgets
+	 */
+	TouchBar,
+
+	/**
+	 * Suggestions what to improve; %Window numbers:
+	 *   - 0 = #AdvisorWidgets
+	 */
+	Advisor,
+
+	/**
+	 * Report about a station; %Window numbers:
+	 *   - #StationID = #AdvisorWidgets
+	 */
+	StationReport,
+
+	/**
 	 * Build toolbar; %Window numbers:
 	 *   - #TransportType::Rail = #RailToolbarWidgets
 	 *   - #TransportType::Air = #AirportToolbarWidgets

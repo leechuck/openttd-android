@@ -34,6 +34,7 @@ extern StringList _network_ban_list;
 uint8_t NetworkSpectatorCount();
 bool NetworkIsValidClientName(std::string_view client_name);
 bool NetworkValidateOurClientName();
+void SetDefaultTouchClientName();
 bool NetworkValidateClientName(std::string &client_name);
 bool NetworkValidateServerName(std::string &server_name);
 void NetworkUpdateClientName(const std::string &client_name);

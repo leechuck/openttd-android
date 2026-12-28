@@ -62,6 +62,8 @@
 
 #include "safeguards.h"
 
+bool _hide_command_cost = false; ///< Whether to not show the cost of the commands, as something else does so.
+
 
 int RecursiveCommandCounter::_counter = 0;
 
@@ -239,7 +241,7 @@ void CommandHelperBase::InternalPostResult(CommandCost &res, TileIndex tile, boo
 		}
 	} else if (estimate_only) {
 		ShowEstimatedCostOrIncome(res.GetCost(), x, y);
-	} else if (!only_sending && tile != 0 && IsLocalCompany() && _game_mode != GameMode::Editor) {
+	} else if (!only_sending && tile != 0 && !_hide_command_cost && IsLocalCompany() && _game_mode != GameMode::Editor) {
 		/* Only show the cost animation when we did actually
 		 * execute the command, i.e. we're not sending it to
 		 * the server, when it has cost the local company

@@ -51,6 +51,8 @@
 
 #include "widgets/town_widget.h"
 
+#include "touch_func.h"
+
 #include "table/strings.h"
 
 #include "safeguards.h"
@@ -918,7 +920,7 @@ public:
 				}
 				Dimension icon_size = GetSpriteSize(SPR_TOWN_RATING_GOOD);
 				d.width += icon_size.width + 2;
-				d.height = std::max(d.height, icon_size.height);
+				d.height = std::max({d.height, icon_size.height, TouchDp(TOUCH_ROW_DP)});
 				fill.height = resize.height = d.height;
 				d.height *= 5;
 				d.width += padding.width;
@@ -1803,6 +1805,12 @@ struct BuildHouseWindow : public PickerWindow {
 		this->SetWidgetLoweredState(WID_BH_PROTECT_TOGGLE, BuildHouseWindow::house_protected);
 
 		this->SetWidgetLoweredState(WID_BH_REPLACE_TOGGLE, BuildHouseWindow::replace);
+	}
+
+	/** @copydoc Window::IsPointPlacement */
+	bool IsPointPlacement() const override
+	{
+		return !HouseSpec::Get(HousePickerCallbacks::sel_type)->building_flags.Test(BuildingFlag::Size1x1);
 	}
 
 	void OnPlaceObject([[maybe_unused]] Point pt, TileIndex tile) override

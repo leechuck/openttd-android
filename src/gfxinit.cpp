@@ -498,6 +498,10 @@ template <>
 		if (best->valid_files != current->valid_files) return false;
 		/* Having a later version of the same base set is better. */
 		if (best->shortname == current->shortname && best->version < current->version) return true;
+#ifdef __ANDROID__
+		/* Screens of phones have a high density, so prefer detailed graphics. */
+		if (best->blitter != current->blitter) return current->blitter == BLT_32BPP;
+#endif
 		/* The DOS palette is the better palette. */
 		return best->palette != PaletteType::DOS && current->palette == PaletteType::DOS;
 	};

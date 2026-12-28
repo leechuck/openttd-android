@@ -35,6 +35,8 @@
 #include "widgets/fios_widget.h"
 
 #include "table/sprites.h"
+#include "touch_func.h"
+
 #include "table/strings.h"
 
 #include "safeguards.h"
@@ -625,7 +627,7 @@ public:
 					} else if (item == this->highlighted) {
 						GfxFillRect(br.WithY(tr), PC_VERY_DARK_BLUE);
 					}
-					DrawString(tr, item->title.GetDecodedString(), _fios_colours[item->type.detailed]);
+					DrawString(tr.CentreToHeight(GetCharacterHeight(FontSize::Normal)), item->title.GetDecodedString(), _fios_colours[item->type.detailed]);
 					tr = tr.Translate(0, this->resize.step_height);
 				}
 				break;
@@ -733,7 +735,7 @@ public:
 				break;
 
 			case WID_SL_DRIVES_DIRECTORIES_LIST:
-				fill.height = resize.height = GetCharacterHeight(FontSize::Normal);
+				fill.height = resize.height = std::max<uint>(GetCharacterHeight(FontSize::Normal), TouchDp(TOUCH_ROW_DP));
 				size.height = resize.height * 10 + padding.height;
 				break;
 			case WID_SL_SORT_BYNAME:

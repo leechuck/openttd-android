@@ -18,6 +18,8 @@
 #include "misc/endian_buffer.hpp"
 #include "tile_map.h"
 
+extern bool _hide_command_cost;
+
 /**
  * Define a default return value for a failed command.
  *

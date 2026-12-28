@@ -45,6 +45,8 @@
 
 #include "table/strings.h"
 
+#include "touch_func.h"
+
 #include "safeguards.h"
 
 static Point _drag_delta; ///< delta between mouse cursor and upper left corner of dragged window
@@ -487,6 +489,18 @@ void Window::UnfocusFocusedWidget()
 }
 
 /**
+ * Whether the player can start typing as soon as an edit box of the window has the focus.
+ * On touch screens the keyboard hides half of the game, so there one has to touch the edit
+ * box first, unless typing is the only purpose of the window.
+ * @param w The window.
+ * @return \c true when the edit box is to receive text right away.
+ */
+static bool StartsTyping(const Window *w)
+{
+	return !_touch.ui || w->window_class == WindowClass::QueryString || w->window_class == WindowClass::Console;
+}
+
+/**
  * Set focus within this window to the given widget. The function however doesn't change which window has focus.
  * @param widget_index Index of the widget in the window to set the focus to.
  * @return Focus has changed.
@@ -506,7 +520,7 @@ bool Window::SetFocusedWidget(WidgetID widget_index)
 	}
 
 	this->nested_focus = widget;
-	if (this->nested_focus->type == WWT_EDITBOX) VideoDriver::GetInstance()->EditBoxGainedFocus();
+	if (this->nested_focus->type == WWT_EDITBOX && StartsTyping(this)) VideoDriver::GetInstance()->EditBoxGainedFocus();
 	return true;
 }
 
@@ -521,7 +535,7 @@ std::string Window::GetWidgetString([[maybe_unused]] WidgetID widget, StringID s
  */
 void Window::OnFocus()
 {
-	if (this->nested_focus != nullptr && this->nested_focus->type == WWT_EDITBOX) VideoDriver::GetInstance()->EditBoxGainedFocus();
+	if (this->nested_focus != nullptr && this->nested_focus->type == WWT_EDITBOX && StartsTyping(this)) VideoDriver::GetInstance()->EditBoxGainedFocus();
 }
 
 /**
@@ -612,7 +626,6 @@ void Window::HandleButtonClick(WidgetID widget)
 	SndClickBeep();
 }
 
-static void StartWindowDrag(Window *w);
 static void StartWindowSizing(Window *w, bool to_left);
 
 /**
@@ -682,6 +695,7 @@ static void DispatchLeftClickEvent(Window *w, int x, int y, int click_count)
 			break;
 
 		case WWT_EDITBOX: {
+			if (_touch.ui) VideoDriver::GetInstance()->EditBoxGainedFocus();
 			QueryString *query = w->GetQueryString(widget_index);
 			if (query != nullptr) query->ClickEditBox(w, pt, widget_index, click_count, focused_widget_changed);
 			break;
@@ -785,7 +799,7 @@ static void DispatchRightClickEvent(Window *w, int x, int y)
 	} else if (_settings_client.gui.right_click_wnd_close == RightClickClose::YesExceptSticky && !w->flags.Test(WindowFlag::Sticky) && !w->window_desc.flags.Test(WindowDefaultFlag::NoClose)) {
 		/* Right-click close is enabled, but excluding sticky windows. */
 		w->Close();
-	} else if (_settings_client.gui.hover_delay_ms == 0 && !w->OnTooltip(pt, wid->GetIndex(), TooltipCloseCondition::RightClick) && wid->GetToolTip() != STR_NULL) {
+	} else if ((_settings_client.gui.hover_delay_ms == 0 || _touch.active) && !w->OnTooltip(pt, wid->GetIndex(), TooltipCloseCondition::RightClick) && wid->GetToolTip() != STR_NULL) {
 		GuiShowTooltips(w, GetEncodedString(wid->GetToolTip()), TooltipCloseCondition::RightClick);
 	}
 }
@@ -1305,6 +1319,7 @@ static inline bool IsVitalWindow(const Window *w)
 	switch (w->window_class) {
 		case WindowClass::MainToolbar:
 		case WindowClass::Statusbar:
+		case WindowClass::TouchBar:
 		case WindowClass::News:
 		case WindowClass::NetworkChat:
 			return true;
@@ -1352,6 +1367,7 @@ static uint GetWindowZPriority(WindowClass wc)
 
 		case WindowClass::MainToolbar:
 		case WindowClass::Statusbar:
+		case WindowClass::TouchBar:
 			++z_priority;
 			[[fallthrough]];
 
@@ -2069,9 +2085,17 @@ static void PreventHiding(int *nx, int *ny, const Rect &rect, const Window *v, i
  */
 static void EnsureVisibleCaption(Window *w, int nx, int ny)
 {
-	/* Search for the title bar rectangle. */
 	const NWidgetBase *caption = w->nested_root->GetWidgetOfType(WWT_CAPTION);
-	if (caption != nullptr) {
+	const int view_top = GetMainViewTop();
+	const int view_bottom = GetMainViewBottom();
+	if (_touch.ui && caption != nullptr && w->height > view_bottom - view_top) {
+		/* Windows can be moved by any part of them with touch, so allow to move the title bar of a
+		 * window that does not fit off the screen; the bottom could not be reached otherwise. */
+		const int min_visible = static_cast<int>(TouchDp(48));
+		nx = Clamp(nx, min_visible - w->width, _screen.width - min_visible);
+		ny = Clamp(ny, view_bottom - w->height, view_top);
+	} else if (caption != nullptr) {
+		/* Use the title bar rectangle. */
 		const Rect caption_rect = caption->GetCurrentRect();
 
 		const int min_visible = caption_rect.Height();
@@ -2340,7 +2364,7 @@ static EventState HandleWindowDragging()
  * Start window dragging
  * @param w Window to start dragging
  */
-static void StartWindowDrag(Window *w)
+void StartWindowDrag(Window *w)
 {
 	w->flags.Set(WindowFlag::Dragging);
 	w->flags.Reset(WindowFlag::Centred);
@@ -2500,26 +2524,42 @@ static EventState HandleViewportScroll()
 	return EventState::Handled;
 }
 
+/** Get the front-most window that the back button closes, or \c nullptr. */
+static Window *GetBackWindow()
+{
+	for (Window *w : Window::IterateFromFront()) {
+		if (w->window_class == WindowClass::MainWindow || w->window_class == WindowClass::SelectGame ||
+				w->window_class == WindowClass::ToolTips || IsVitalWindow(w) || w->flags.Test(WindowFlag::Sticky)) {
+			continue;
+		}
+		return w;
+	}
+	return nullptr;
+}
+
+/** Whether #HandleBackButton would do something. */
+bool HasBackAction()
+{
+	return EditBoxInGlobalFocus() || _thd.place_mode != HT_NONE || GetBackWindow() != nullptr;
+}
+
 /**
  * Handle the back button/gesture of mobile devices: cancel what is going on,
  * otherwise close the front-most window.
  */
 void HandleBackButton()
 {
-	if (EditBoxInGlobalFocus() || _thd.place_mode != HT_NONE) {
-		/* Cancel the text input or the selected tool, like escape does. */
+	if (_thd.place_mode != HT_NONE) {
+		ResetObjectToPlace();
+		return;
+	}
+	if (EditBoxInGlobalFocus()) {
+		/* Cancel the text input, like escape does. */
 		HandleKeypress(WKC_ESC, 0);
 		return;
 	}
 
-	for (Window *w : Window::IterateFromFront()) {
-		if (w->window_class == WindowClass::MainWindow || w->window_class == WindowClass::SelectGame ||
-				w->window_class == WindowClass::ToolTips || IsVitalWindow(w) || w->flags.Test(WindowFlag::Sticky)) {
-			continue;
-		}
-		w->Close();
-		return;
-	}
+	if (Window *w = GetBackWindow(); w != nullptr) w->Close();
 }
 
 /**
@@ -3128,7 +3168,7 @@ void HandleMouseEvents()
 	static Point hover_pos = {0, 0};
 
 	if (_settings_client.gui.hover_delay_ms > 0) {
-		if (!_cursor.in_window || click != MouseClick::None || mousewheel != 0 || _left_button_down || _right_button_down ||
+		if (!_cursor.in_window || _touch.active || click != MouseClick::None || mousewheel != 0 || _left_button_down || _right_button_down ||
 				hover_pos.x == 0 || abs(_cursor.pos.x - hover_pos.x) >= MAX_OFFSET_HOVER  ||
 				hover_pos.y == 0 || abs(_cursor.pos.y - hover_pos.y) >= MAX_OFFSET_HOVER) {
 			hover_pos = _cursor.pos;
@@ -3532,6 +3572,7 @@ void HideVitalWindows()
 {
 	CloseWindowById(WindowClass::MainToolbar, 0);
 	CloseWindowById(WindowClass::Statusbar, 0);
+	CloseWindowById(WindowClass::TouchBar, 0);
 }
 
 void ReInitWindow(Window *w, bool zoom_changed)
@@ -3691,6 +3732,10 @@ void RelocateAllWindows(int neww, int newh)
 
 			case WindowClass::MainToolbar:
 			case WindowClass::Statusbar:
+				continue;
+
+			case WindowClass::TouchBar:
+				PositionTouchBar(w);
 				continue;
 
 			case WindowClass::News:

@@ -1,3 +1,5 @@
+import java.security.DigestInputStream
+import java.security.MessageDigest
 import java.io.FileInputStream
 import java.net.URI
 import java.util.Properties
@@ -159,10 +161,25 @@ abstract class DownloadBaseSets : DefaultTask() {
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
 
+    /** URLs of .tar files and their SHA-256 checksums. */
+    @get:Input
+    abstract val tarFiles: MapProperty<String, String>
+
     @TaskAction
     fun download() {
         val target = outputDir.get().asFile.resolve("openttd/baseset")
+        /* Do not leave sets behind that are not included any more. */
+        target.deleteRecursively()
         target.mkdirs()
+        for ((url, checksum) in tarFiles.get()) {
+            val file = target.resolve(url.substringAfterLast('/'))
+            val digest = MessageDigest.getInstance("SHA-256")
+            DigestInputStream(URI(url).toURL().openStream(), digest).use { stream ->
+                file.outputStream().use { stream.copyTo(it) }
+            }
+            val actual = digest.digest().joinToString("") { "%02x".format(it) }
+            check(actual == checksum) { "$url has checksum $actual instead of $checksum" }
+        }
         for (path in baseSets.get()) {
             /* Each zip contains a single .tar, which OpenTTD reads directly. */
             URI("https://cdn.openttd.org/$path").toURL().openStream().use { stream ->
@@ -177,11 +194,16 @@ abstract class DownloadBaseSets : DefaultTask() {
 }
 
 val downloadBaseSets by tasks.registering(DownloadBaseSets::class) {
-    description = "Downloads OpenGFX, OpenSFX and OpenMSX"
+    description = "Downloads OpenGFX2, OpenSFX and OpenMSX"
     baseSets.set(listOf(
-        "opengfx-releases/8.0/opengfx-8.0-all.zip",
         "opensfx-releases/1.0.3/opensfx-1.0.3-all.zip",
         "openmsx-releases/0.4.2/openmsx-0.4.2-all.zip",
+    ))
+    /* High Def is the default, see BaseMedia<GraphicsSet>::DetermineBestSet; Classic is there for slow devices. */
+    val openGfx2 = "https://github.com/OpenTTD/OpenGFX2/releases/download/0.9"
+    tarFiles.set(mapOf(
+        "$openGfx2/OpenGFX2_HighDef-20261202-main-ge51dbe9556.tar" to "3615a542fa22799c90d6740f2340737274c05c84e5ec7a7227424b192670ee87",
+        "$openGfx2/OpenGFX2_Classic-20261202-main-ge51dbe9556.tar" to "3d48ab3b2eff49beaff7ace93f42714d20cbb9c4d087745488ae23ffce6e6c2c",
     ))
 }
 

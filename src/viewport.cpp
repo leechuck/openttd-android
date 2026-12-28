@@ -3473,6 +3473,40 @@ calc_heightdiff_single_direction:;
 	_thd.selend.y = y;
 }
 
+/** End dragging a tool over the map, and make the tool ready to be used again. */
+static void RestoreToolAfterSizing()
+{
+	_special_mouse_mode = SpecialMouseMode::None;
+
+	/* Keep the selected tool, but reset it to the original mode. */
+	HighLightStyle others = _thd.place_mode & ~(HT_DRAG_MASK | HT_DIR_MASK);
+	if ((_thd.next_drawstyle & HT_DRAG_MASK) == HT_RECT) {
+		_thd.place_mode = HT_RECT | others;
+	} else if (_thd.select_method & VPM_SIGNALDIRS) {
+		_thd.place_mode = HT_RECT | others;
+	} else if (_thd.select_method & VPM_RAILDIRS) {
+		_thd.place_mode = (_thd.select_method & ~VPM_RAILDIRS) ? _thd.next_drawstyle : (HT_RAIL | others);
+	} else {
+		_thd.place_mode = HT_POINT | others;
+	}
+	SetTileSelectSize(1, 1);
+
+	HideMeasurementTooltips();
+}
+
+/** Stop dragging a tool over the map without doing anything; the tool stays selected. */
+void VpCancelPlaceSizing()
+{
+	if (_special_mouse_mode == SpecialMouseMode::Sizing) RestoreToolAfterSizing();
+}
+
+/* Default for windows that do not know better: most tools for areas and lines have their own highlight styles. */
+/* virtual */ bool Window::IsPointPlacement() const
+{
+	HighLightStyle mode = _thd.place_mode & HT_DRAG_MASK;
+	return (mode == HT_RECT || mode == HT_SPECIAL) && (_thd.place_mode & HT_DIAGONAL) == HT_NONE;
+}
+
 /**
  * Handle the mouse while dragging for placement/resizing.
  * @return State of handling the event.
@@ -3502,23 +3536,7 @@ EventState VpHandlePlaceSizingDrag()
 	}
 
 	/* Mouse button released. */
-	_special_mouse_mode = SpecialMouseMode::None;
-	if (_special_mouse_mode == SpecialMouseMode::Dragging) return EventState::Handled;
-
-	/* Keep the selected tool, but reset it to the original mode. */
-	HighLightStyle others = _thd.place_mode & ~(HT_DRAG_MASK | HT_DIR_MASK);
-	if ((_thd.next_drawstyle & HT_DRAG_MASK) == HT_RECT) {
-		_thd.place_mode = HT_RECT | others;
-	} else if (_thd.select_method & VPM_SIGNALDIRS) {
-		_thd.place_mode = HT_RECT | others;
-	} else if (_thd.select_method & VPM_RAILDIRS) {
-		_thd.place_mode = (_thd.select_method & ~VPM_RAILDIRS) ? _thd.next_drawstyle : (HT_RAIL | others);
-	} else {
-		_thd.place_mode = HT_POINT | others;
-	}
-	SetTileSelectSize(1, 1);
-
-	HideMeasurementTooltips();
+	RestoreToolAfterSizing();
 	w->OnPlaceMouseUp(_thd.select_method, _thd.select_proc, _thd.selend, TileVirtXY(_thd.selstart.x, _thd.selstart.y), TileVirtXY(_thd.selend.x, _thd.selend.y));
 
 	return EventState::Handled;

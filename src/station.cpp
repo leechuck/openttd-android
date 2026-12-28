@@ -144,6 +144,7 @@ Station::~Station()
 	}
 
 	CloseWindowById(WindowClass::StationView, index);
+	CloseWindowById(WindowClass::StationReport, index);
 
 	/* Now delete all orders that go to the station */
 	RemoveOrderFromAllVehicles(OT_GOTO_STATION, this->index);

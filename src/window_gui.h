@@ -805,6 +805,13 @@ public:
 	virtual void OnPlaceObject([[maybe_unused]] Point pt, [[maybe_unused]] TileIndex tile) {}
 
 	/**
+	 * Whether the selected tool of this window places a single thing where the map is clicked,
+	 * instead of working on the tiles between where the mouse button was pressed and released.
+	 * @return True for a tool to place a single thing.
+	 */
+	virtual bool IsPointPlacement() const;
+
+	/**
 	 * The user clicked on a vehicle while HT_VEHICLE has been set.
 	 * @param v clicked vehicle
 	 * @return true if the click is handled, false if it is ignored

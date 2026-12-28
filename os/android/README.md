@@ -5,7 +5,21 @@ desktop interface is kept; input is designed around a mouse:
 
 - A physical mouse (USB / Bluetooth) and keyboard work as on desktop,
   including right-drag scrolling, the scroll wheel and all hotkeys.
-- Without a mouse the touch screen acts as a **trackpad** that moves the cursor:
+- Without a mouse, touch things directly:
+
+| Gesture                              | Action                                 |
+|--------------------------------------|----------------------------------------|
+| Tap                                  | Click                                  |
+| Drag                                 | Scroll the map or a list, or move a window |
+| Drag with a building tool            | Build; put down a second finger to cancel |
+| Two fingers                          | Scroll and zoom, also while building   |
+| Hold                                 | Explain a button, or show what is on a tile |
+| Hold, then drag                      | Drag a vehicle in a depot or an entry in a list |
+| Back button / gesture                | Put away the tool, or close the top window |
+
+  The bar at the bottom right has Ctrl, a cost preview (Shift) and a button to stop building or close a window.
+  When there is nothing to stop or close, that button opens suggestions for improving your company ("Tips").
+- Alternatively (see App settings) the touch screen acts as a **trackpad** that moves the cursor:
 
 | Gesture                              | Action                                 |
 |--------------------------------------|----------------------------------------|
@@ -26,7 +40,9 @@ app offers to use an `OpenTTD` folder in the root of the device storage instead,
 which file managers can reach and which survives uninstalling. Any other folder
 can be chosen later with the "Storage location" shortcut: long-press the app icon. That needs the "All files access" permission, as OpenTTD uses
 plain file I/O; existing files can be copied to the new folder.
-The free base sets OpenGFX, OpenSFX and OpenMSX are included.
+The free base sets OpenGFX2, OpenSFX and OpenMSX are included. The detailed "High Def" variant of OpenGFX2 is used by default;
+it makes the app large (about 400 MB to download, and as much again for the extracted data). "Classic" can be selected in the
+game options for slow devices.
 
 ### Building
 
@@ -102,6 +118,25 @@ passed through an intent extra, e.g. for more driver output:
 adb shell am start -n org.openttd.android/.LauncherActivity --es args "'-d driver=3'"
 ```
 
+### Help while playing
+
+- **Ready-made layouts** (book button in the railway toolbar): stations, a junction, a passing loop and a depot, with an
+  explanation of when to use them. They are built with the regular commands, so this also works on other people's servers.
+  A layout that is placed up to two tiles off connects to your existing track by itself.
+- **Report** (button in the window of a station): the rating per cargo and what it is made of, the amount of cargo per month,
+  and how busy the platforms are.
+- **What can I improve?** (graphs menu, or "Tips" in the touch bar): only looks for improvements when asked.
+
+### Multiplayer
+
+The game rules are those of the OpenTTD release this is based on, so the app can join its public servers, which are listed when
+opening the multiplayer window. For that the build has to identify as that release. Release builds do this with a tag (see above);
+for a build without git, put a file `.ottdrev` in the root of the source with these fields, separated by tabs:
+`16.0 20261219 0 <commit hash of the 16.0 tag> 1 1`. Do not do this when changing anything that affects the simulation or the
+commands: such a client would get out of sync with the server.
+
+After switching to another app for more than a few seconds, the game joins the server again by itself.
+
 ### Rendering
 
 The `sdl-opengl` video driver is used, running on OpenGL ES 3.0 or newer
@@ -118,4 +153,5 @@ the software `sdl` driver.
 - `src/os/android/android_main.cpp` is the native entry point: it redirects
   stdout/stderr to logcat (`adb logcat -s OpenTTD`), sets up the directories and
   calls the normal OpenTTD main.
+- `src/touch_gesture.cpp` recognises direct touch gestures, `src/touch_gui.cpp` applies them to the game.
 - `src/video/sdl2_touch.cpp` implements the trackpad emulation.

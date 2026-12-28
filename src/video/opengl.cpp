@@ -45,6 +45,8 @@
 #include "../table/sprites.h"
 
 
+#include "../touch_func.h"
+
 #include "../safeguards.h"
 
 
@@ -1244,7 +1246,7 @@ void OpenGLBackend::PopulateCursorCache()
 	}
 
 	this->cursor_pos = _cursor.pos;
-	this->cursor_in_window = _cursor.in_window;
+	this->cursor_in_window = _cursor.in_window && !HideMouseCursor();
 
 	this->cursor_sprites.clear();
 	for (const auto &sc : _cursor.sprites) {
@@ -1345,15 +1347,16 @@ void OpenGLBackend::ReleaseVideoBuffer(const Rect &update_rect)
 		_glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
 		this->vid_buffer = nullptr;
 		if (!IsEmptyRect(update_rect)) {
+			/* Upload complete rows, so the driver has to skip at most the padding at the end of a row, which is not in the texture. */
 			int bytes_per_pixel = BlitterFactory::GetCurrentBlitter()->GetScreenDepth() / 8;
-			const uint8_t *src = this->vid_shadow.data() + (static_cast<size_t>(update_rect.top) * _screen.pitch + update_rect.left) * bytes_per_pixel;
+			const uint8_t *src = this->vid_shadow.data() + static_cast<size_t>(update_rect.top) * _screen.pitch * bytes_per_pixel;
 			_glActiveTexture(GL_TEXTURE0);
 			_glBindTexture(GL_TEXTURE_2D, this->vid_texture);
-			_glPixelStorei(GL_UNPACK_ROW_LENGTH, _screen.pitch);
+			_glPixelStorei(GL_UNPACK_ROW_LENGTH, _screen.pitch == _screen.width ? 0 : _screen.pitch);
 			if (bytes_per_pixel == 1) {
-				_glTexSubImage2D(GL_TEXTURE_2D, 0, update_rect.left, update_rect.top, update_rect.right - update_rect.left, update_rect.bottom - update_rect.top, GL_RED, GL_UNSIGNED_BYTE, src);
+				_glTexSubImage2D(GL_TEXTURE_2D, 0, 0, update_rect.top, _screen.width, update_rect.bottom - update_rect.top, GL_RED, GL_UNSIGNED_BYTE, src);
 			} else {
-				_glTexSubImage2D(GL_TEXTURE_2D, 0, update_rect.left, update_rect.top, update_rect.right - update_rect.left, update_rect.bottom - update_rect.top, ColourFormat(), ColourType(), src);
+				_glTexSubImage2D(GL_TEXTURE_2D, 0, 0, update_rect.top, _screen.width, update_rect.bottom - update_rect.top, ColourFormat(), ColourType(), src);
 			}
 		}
 		return;
@@ -1401,12 +1404,13 @@ void OpenGLBackend::ReleaseAnimBuffer(const Rect &update_rect)
 		/* Upload straight from the buffer in normal memory. */
 		_glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
 		this->anim_buffer = nullptr;
-		if (update_rect.left != update_rect.right && !this->anim_shadow.empty()) {
-			const uint8_t *src = this->anim_shadow.data() + static_cast<size_t>(update_rect.top) * _screen.pitch + update_rect.left;
+		if (!IsEmptyRect(update_rect) && !this->anim_shadow.empty()) {
+			/* Upload complete rows, so the driver has to skip at most the padding at the end of a row, which is not in the texture. */
+			const uint8_t *src = this->anim_shadow.data() + static_cast<size_t>(update_rect.top) * _screen.pitch;
 			_glActiveTexture(GL_TEXTURE0);
 			_glBindTexture(GL_TEXTURE_2D, this->anim_texture);
-			_glPixelStorei(GL_UNPACK_ROW_LENGTH, _screen.pitch);
-			_glTexSubImage2D(GL_TEXTURE_2D, 0, update_rect.left, update_rect.top, update_rect.right - update_rect.left, update_rect.bottom - update_rect.top, GL_RED, GL_UNSIGNED_BYTE, src);
+			_glPixelStorei(GL_UNPACK_ROW_LENGTH, _screen.pitch == _screen.width ? 0 : _screen.pitch);
+			_glTexSubImage2D(GL_TEXTURE_2D, 0, 0, update_rect.top, _screen.width, update_rect.bottom - update_rect.top, GL_RED, GL_UNSIGNED_BYTE, src);
 		}
 		return;
 	}

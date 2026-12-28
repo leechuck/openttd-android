@@ -29,6 +29,8 @@
 #include "table/string_colours.h"
 #include "table/sprites.h"
 
+#include "touch_func.h"
+
 #include "safeguards.h"
 
 DirectionKeys _dirkeys; ///< Pressed direction keys.
@@ -1363,7 +1365,7 @@ void DrawMouseCursor()
 	Blitter *blitter = BlitterFactory::GetCurrentBlitter();
 
 	/* Redraw mouse cursor but only when it's inside the window */
-	if (!_cursor.in_window) return;
+	if (!_cursor.in_window || HideMouseCursor()) return;
 
 	/* Don't draw the mouse cursor if it's already drawn */
 	if (_cursor.visible) {
@@ -1812,6 +1814,12 @@ void UpdateGUIZoom()
 		float xs = _screen.width / 640.f;
 		float ys = _screen.height / 480.f;
 		int scale = std::min(xs, ys) * 100;
+		if (_touch.ui) {
+			/* On a phone that makes everything tiny, so use the screen like one of 640x360 instead. Windows
+			 * that are too high then can be dragged by any part of them. Do not exceed what is comfortable
+			 * to read; larger screens are better used to show more. */
+			scale = std::max<int>(scale, std::min({xs * 100.f, _screen.height / 360.f * 100.f, _touch.density * 125.f}));
+		}
 		/* Round down scaling to 25% increments and clamp to limits. */
 		_gui_scale = Clamp((scale / 25) * 25, MIN_INTERFACE_SCALE, MAX_INTERFACE_SCALE);
 	} else {

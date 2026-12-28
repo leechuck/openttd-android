@@ -34,6 +34,8 @@
 
 #include "widgets/sign_widget.h"
 
+#include "touch_func.h"
+
 #include "table/strings.h"
 #include "table/sprites.h"
 
@@ -261,7 +263,7 @@ struct SignListWindow : Window, SignList {
 			case WID_SIL_LIST: {
 				Dimension spr_dim = GetSpriteSize(SPR_COMPANY_ICON);
 				this->text_offset = WidgetDimensions::scaled.frametext.left + spr_dim.width + 2; // 2 pixels space between icon and the sign text.
-				fill.height = resize.height = std::max<uint>(GetCharacterHeight(FontSize::Normal), spr_dim.height + 2);
+				fill.height = resize.height = std::max<uint>({static_cast<uint>(GetCharacterHeight(FontSize::Normal)), spr_dim.height + 2, TouchDp(TOUCH_ROW_DP)});
 				Dimension d = {(uint)(this->text_offset + WidgetDimensions::scaled.frametext.right), padding.height + 5 * resize.height};
 				size = maxdim(size, d);
 				break;

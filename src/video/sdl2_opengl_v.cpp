@@ -190,6 +190,18 @@ void VideoDriver_SDL_OpenGL::ReleaseVideoPointer()
 	this->anim_pitch = 0;
 }
 
+void VideoDriver_SDL_OpenGL::CheckPaletteAnim()
+{
+	if (BlitterFactory::GetCurrentBlitter()->UsePaletteAnimation() != Blitter::PaletteAnimation::VideoBackend) {
+		this->VideoDriver_SDL_Base::CheckPaletteAnim();
+		return;
+	}
+
+	/* The colours are looked up while painting, so the palette is all that has to be sent to the GPU. Sending
+	 * the unchanged video buffer as well costs a lot of power on phones, as colours change all the time. */
+	CopyPalette(this->local_palette);
+}
+
 void VideoDriver_SDL_OpenGL::Paint()
 {
 	PerformanceMeasurer framerate(PerformanceElement::Video);
