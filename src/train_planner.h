@@ -115,6 +115,7 @@ public:
 	std::vector<TrainPlan> GetAlternatives(const TrainPlan &plan, PlanPart part) const;
 	bool ChangeWagons(TrainPlan &plan, uint8_t wagons) const;
 	std::vector<TileIndex> GetWay(const TrainPlan &plan) const;
+	std::string Describe(const TrainPlan &plan) const;
 
 private:
 	struct Data;

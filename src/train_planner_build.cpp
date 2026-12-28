@@ -19,6 +19,7 @@
 #include "company_base.h"
 #include "company_func.h"
 #include "console_func.h"
+#include "core/backup_type.hpp"
 #include "depot_cmd.h"
 #include "depot_map.h"
 #include "engine_base.h"
@@ -39,6 +40,7 @@
 #include "station_map.h"
 #include "strings_func.h"
 #include "timer/timer.h"
+#include "timer/timer_game_calendar.h"
 #include "timer/timer_window.h"
 #include "town.h"
 #include "track_func.h"
@@ -215,6 +217,7 @@ static void AddPurchaseSteps(Purchase &purchase)
 static void FailPurchase()
 {
 	std::unique_ptr<Purchase> purchase = std::move(_purchase);
+	IConsolePrint(CC_DEBUG, "Buying a train stopped: {} steps left, waited {}, vehicle failed {}, engine {}, wagon {}", purchase->steps.size(), purchase->waited, purchase->failed, purchase->engine, purchase->part);
 	auto sell = [&](VehicleID id) {
 		const Train *v = Train::GetIfValid(id);
 		if (v == nullptr || v->owner != purchase->company || !v->IsInDepot() || v->tile != purchase->plan.depot.tile) return;
@@ -284,6 +287,7 @@ bool TrainPlannerBuilt(const CommandCost &result, VehicleID vehicle)
 	if (_purchase == nullptr || !_purchase->expect_vehicle) return false;
 	_purchase->expect_vehicle = false;
 	if (result.Failed()) {
+		IConsolePrint(CC_DEBUG, "Vehicle not built: {}", GetString(result.GetErrorMessage()));
 		_purchase->failed = true;
 	} else if (_purchase->engine == VehicleID::Invalid()) {
 		_purchase->engine = vehicle;
@@ -306,6 +310,8 @@ bool BuyPlannedTrain(const TrainPlan &plan)
 	};
 	if (_purchase != nullptr) return refuse(STR_ERROR_TRAIN_PLANNER_BUSY);
 	if (!Company::IsValidID(_local_company)) return refuse(STR_ERROR_TRAIN_PLANNER_CHANGED);
+	bool builds = plan.from.kind != PlannedStop::Kind::Existing || plan.to.kind != PlannedStop::Kind::Existing || plan.depot.IsNew();
+	if (_pause_mode.Any() && !IsCommandAllowedWhilePaused(builds ? Commands::BuildRailStation : Commands::BuildVehicle)) return refuse(STR_ERROR_NOT_ALLOWED_WHILE_PAUSED);
 
 	/* The game went on since the suggestion was made. */
 	if (!IsEngineBuildable(plan.engine, VehicleType::Train, _local_company) || !IsEngineBuildable(plan.wagon, VehicleType::Train, _local_company)) return refuse(STR_ERROR_TRAIN_PLANNER_CHANGED);
@@ -313,7 +319,7 @@ bool BuyPlannedTrain(const TrainPlan &plan)
 	if (from.Failed() || to.Failed() || depot.Failed()) return refuse(STR_ERROR_TRAIN_PLANNER_CHANGED);
 	Money price = plan.train_price + from.GetCost() + to.GetCost() + depot.GetCost();
 	if (price > plan.price + plan.price / 20) return refuse(STR_ERROR_TRAIN_PLANNER_CHANGED);
-	if (price > GetAvailableMoneyForCommand()) {
+	if (price > GetAvailableMoney(_local_company)) {
 		ShowErrorMessage(GetEncodedString(STR_ERROR_TRAIN_PLANNER), GetEncodedString(STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY, price), WarningLevel::Error);
 		return false;
 	}
@@ -338,13 +344,48 @@ std::string GetPlannedStopName(const PlannedStop &stop)
 	return {};
 }
 
+static std::vector<std::pair<VehicleID, Money>> _console_trains; ///< Trains bought from the console, with the expected profit.
+
 /**
- * Print suggestions, for testing.
+ * Print suggestions, for testing. Also tells how the trains that were bought this way are doing.
  * @param style What to look for.
  * @param buy Number of suggestions to buy.
  */
 void ConsolePlanTrains(PlanStyle style, std::optional<uint32_t> buy)
 {
+	/* Scheduled scripts run while no company is active. */
+	AutoRestoreBackup cur_company(_current_company, _local_company);
+	for (auto [id, expected] : _console_trains) {
+		const Train *v = Train::GetIfValid(id);
+		if (v == nullptr) {
+			IConsolePrint(CC_DEFAULT, "TRAIN {} gone", id);
+			continue;
+		}
+		uint cargo = 0, room = 0;
+		for (const Vehicle *u = v; u != nullptr; u = u->Next()) {
+			cargo += u->cargo.StoredCount();
+			room += u->cargo_cap;
+		}
+		/* Trains that use the first station too. */
+		uint others = 0;
+		for (const Train *t : Train::Iterate()) {
+			if (!t->IsFrontEngine() || t == v || v->GetNumOrders() == 0) continue;
+			if (std::ranges::any_of(t->Orders(), [v](const Order &o) { return o.IsType(OT_GOTO_STATION) && o.GetDestination() == v->GetOrder(0)->GetDestination(); })) others++;
+		}
+		IConsolePrint(CC_DEFAULT, "TRAIN {} date {} expected {} last {} this {} speed {} order {} stopped {} lost {} stuck {} breakdowns {} at {}x{} depot {} loading {} cargo {}/{} wait {} trains {}", id, TimerGameCalendar::year, static_cast<int64_t>(expected), static_cast<int64_t>(v->GetDisplayProfitLastYear()), static_cast<int64_t>(v->GetDisplayProfitThisYear()),
+			v->GetDisplaySpeed(), v->cur_real_order_index, v->vehstatus.Test(VehState::Stopped), v->vehicle_flags.Test(VehicleFlag::PathfinderLost), v->flags.Test(VehicleRailFlag::Stuck), v->breakdowns_since_last_service, TileX(v->tile), TileY(v->tile), v->IsInDepot(), v->current_order.IsType(OT_LOADING), cargo, room, v->wait_counter, others);
+	}
+
+	uint trains = 0, halted = 0;
+	Money last_year = 0;
+	for (const Train *v : Train::Iterate()) {
+		if (v->owner != _local_company || !v->IsFrontEngine()) continue;
+		trains++;
+		if (v->cur_speed == 0 && !v->current_order.IsType(OT_LOADING)) halted++;
+		last_year += v->GetDisplayProfitLastYear();
+	}
+	IConsolePrint(CC_DEFAULT, "FLEET {} halted {} last {}", trains, halted, static_cast<int64_t>(last_year));
+
 	TrainPlanner planner;
 	auto start = std::chrono::steady_clock::now();
 	planner.Start(style);
@@ -362,15 +403,21 @@ void ConsolePlanTrains(PlanStyle style, std::optional<uint32_t> buy)
 			GetString(CargoSpec::Get(p.cargo)->name), GetPlannedStopName(p.from), GetPlannedStopName(p.to), to_underlying(p.from.kind), to_underlying(p.to.kind), p.depot.IsNew() ? "D" : "-",
 			p.both_ways, p.full_load, GetString(STR_ENGINE_NAME, p.engine), p.wagons, GetString(STR_ENGINE_NAME, p.wagon), p.distance, p.ticks, p.amount, static_cast<int64_t>(p.price), static_cast<int64_t>(p.profit));
 	}
-	for (uint32_t i = 0; i < std::min<uint32_t>(buy.value_or(0), static_cast<uint32_t>(planner.GetPlans().size())); i++) {
+	for (uint32_t i = 0; i < buy.value_or(0); i++) {
+		/* Each train changes what is still possible. */
+		planner.Start(style);
+		while (!planner.Step(std::chrono::seconds(1))) {}
+		if (i >= planner.GetPlans().size()) break;
 		VehicleID id = VehicleID::Invalid();
 		const TrainPlan &p = planner.GetPlans()[i];
+		IConsolePrint(CC_DEFAULT, "TRAFFIC {}", planner.Describe(p));
 		std::set<VehicleID> before;
 		for (const Train *v : Train::Iterate()) before.insert(v->index);
 		bool ok = BuyPlannedTrain(p);
 		for (const Train *v : Train::Iterate()) {
 			if (v->IsFrontEngine() && !before.contains(v->index)) id = v->index;
 		}
+		if (id != VehicleID::Invalid()) _console_trains.emplace_back(id, p.profit);
 		IConsolePrint(CC_DEFAULT, "BOUGHT {} ok={} vehicle={} expected={}", i, ok, id, static_cast<int64_t>(p.profit));
 	}
 }

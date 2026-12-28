@@ -52,5 +52,6 @@ struct TripResult {
 };
 
 TripResult GetTrips(const TripFigures &figures);
+uint GetServiceRating(uint32_t ticks_away, uint32_t ticks_cycle, uint max_speed);
 
 #endif /* TRAIN_ESTIMATE_H */

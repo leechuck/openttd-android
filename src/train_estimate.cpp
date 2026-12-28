@@ -109,13 +109,13 @@ std::optional<uint32_t> GetTravelTicks(const TrainFigures &train, std::span<cons
  * @param production Production per month.
  * @param transported What is transported already.
  * @param rating_percent The rating a station with good service gets.
- * @param room_of_others Unused room on other trains for the same cargo; half of it is counted.
+ * @param room_of_others Unused room on other trains for the same cargo; three quarters of it are counted, as they do not get everything.
  * @return Amount per month.
  */
 uint GetFreeCargo(uint production, uint transported, uint rating_percent, uint room_of_others)
 {
 	uint possible = static_cast<uint>(static_cast<uint64_t>(production) * rating_percent / 100);
-	uint64_t taken = static_cast<uint64_t>(transported) + room_of_others / 2;
+	uint64_t taken = static_cast<uint64_t>(transported) + static_cast<uint64_t>(room_of_others) * 3 / 4;
 	return possible > taken ? static_cast<uint>(possible - taken) : 0;
 }
 
@@ -135,4 +135,30 @@ TripResult GetTrips(const TripFigures &figures)
 
 	auto load = [&](uint cargo) { return static_cast<uint>(std::min<uint64_t>(figures.capacity, static_cast<uint64_t>(cargo) * 16 / trips)); };
 	return {static_cast<uint>(trips), load(figures.cargo_there), load(figures.cargo_back)};
+}
+
+/**
+ * Estimate the average rating when a single train collects the cargo, see GetStationRating.
+ * @param ticks_away How long there is no train at the station.
+ * @param ticks_cycle Time from one arrival to the next.
+ * @param max_speed Speed of the train in km/h.
+ * @return Rating in percent.
+ */
+uint GetServiceRating(uint32_t ticks_away, uint32_t ticks_cycle, uint max_speed)
+{
+	/* The rating for the time since the last pickup, and until when it is given. */
+	static constexpr std::pair<uint32_t, uint> steps[] = {{3, 130}, {6, 95}, {12, 50}, {21, 25}};
+	static constexpr uint32_t STEP_TICKS = 185;
+	static constexpr uint OTHER = 30 + 33; ///< Not much is waiting, and the train is new.
+
+	ticks_cycle = std::max({ticks_cycle, ticks_away, 1U});
+	uint64_t sum = static_cast<uint64_t>(ticks_cycle - ticks_away) * steps[0].second;
+	uint32_t begin = 0;
+	for (auto [until, value] : steps) {
+		uint32_t end = std::min(ticks_away, until * STEP_TICKS);
+		if (end > begin) sum += static_cast<uint64_t>(end - begin) * value;
+		begin = std::max(begin, end);
+	}
+	uint speed = max_speed > 85 ? (std::min(max_speed, 255U) - 85) / 4 : 0;
+	return static_cast<uint>((sum / ticks_cycle + OTHER + speed) * 100 / 255);
 }

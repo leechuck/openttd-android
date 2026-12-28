@@ -21,6 +21,7 @@
 #include "openttd.h"
 #include "order_base.h"
 #include "palette_func.h"
+#include "rail_map.h"
 #include "settings_type.h"
 #include "station_base.h"
 #include "station_map.h"
@@ -33,6 +34,7 @@
 #include "timer/timer_window.h"
 #include "town.h"
 #include "train.h"
+#include "train_planner_gui.h"
 #include "vehicle_gui.h"
 #include "viewport_func.h"
 #include "window_func.h"
@@ -52,7 +54,7 @@ static constexpr size_t MAX_SAME_ADVICE = 4; ///< Never show more suggestions of
 struct ReportLine {
 	std::string text; ///< The text to show.
 	std::optional<int> bar = std::nullopt; ///< Percentage to show as a bar.
-	std::variant<std::monostate, StationID, VehicleID, IndustryID> target{}; ///< What to show when clicking the line.
+	std::variant<std::monostate, StationID, VehicleID, IndustryID, TileIndex> target{}; ///< What to show when clicking the line.
 	bool heading = false; ///< Whether something new starts here.
 
 	int top = 0; ///< Position within the report.
@@ -242,6 +244,17 @@ static Report GetStationReport(const Station *st)
 	return report;
 }
 
+/** Find track of the player that passes close enough to an industry for a station. */
+static TileIndex FindTrackNear(const Industry *industry)
+{
+	TileArea area = industry->location;
+	area.Expand(CA_TRAIN);
+	for (TileIndex tile : area) {
+		if (IsPlainRailTile(tile) && IsTileOwner(tile, _local_company)) return tile;
+	}
+	return INVALID_TILE;
+}
+
 /** Look for industries whose cargo is worth transporting. */
 static void AddIndustryAdvice(Report &report)
 {
@@ -278,6 +291,10 @@ static void AddIndustryAdvice(Report &report)
 	std::ranges::sort(chances, std::greater{}, &Chance::value);
 	if (chances.size() > MAX_SAME_ADVICE) chances.resize(MAX_SAME_ADVICE);
 	for (const Chance &c : chances) {
+		if (TileIndex track = FindTrackNear(c.from); track != INVALID_TILE) {
+			report.push_back({.text = GetString(STR_ADVISOR_INDUSTRY_TRACK, c.from->index, c.cargo, c.amount), .target = track, .heading = true});
+			continue;
+		}
 		report.push_back({.text = GetString(STR_ADVISOR_INDUSTRY, c.from->index, c.cargo, c.amount, c.to->index, c.distance), .target = c.from->index, .heading = true});
 	}
 }
@@ -472,6 +489,9 @@ struct ReportWindow : Window {
 			ScrollMainWindowToTile(Industry::Get(*industry)->location.GetCentreTile());
 			extern void ShowIndustryViewWindow(IndustryID industry);
 			ShowIndustryViewWindow(*industry);
+		} else if (const TileIndex *track = std::get_if<TileIndex>(&it->target); track != nullptr) {
+			ScrollMainWindowToTile(*track);
+			ShowTrainPlanner(*track);
 		}
 	}
 };

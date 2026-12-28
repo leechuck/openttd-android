@@ -199,6 +199,25 @@ CommandCost CheckPlannedDepot(const PlannedDepot &depot, RailType railtype)
 	return total;
 }
 
+/**
+ * Whether the track only goes on straight at both sides of a tile. Otherwise a curve that is added to
+ * the tile would meet the next one at 90 degrees, and trains cannot go there.
+ * @param tile The tile with straight track.
+ * @param axis Direction of the track.
+ */
+static bool IsStraightAround(TileIndex tile, Axis axis)
+{
+	DiagDirection side = AxisToDiagDir(axis);
+	for (DiagDirection dir : {side, ReverseDiagDir(side)}) {
+		TileIndex next = AddTileIndexDiffCWrap(tile, TileIndexDiffCByDiagDir(dir));
+		if (next != INVALID_TILE && IsPlainRailTile(next)) {
+			TrackBits reached = DiagdirReachesTracks(dir) & GetTrackBits(next);
+			if (reached.Any() && reached != TrackBits{AxisToTrack(axis)}) return false;
+		}
+	}
+	return true;
+}
+
 /** All that is found by the planner. */
 struct TrainPlanner::Data {
 	/** The parts of the work. */
@@ -208,6 +227,9 @@ struct TrainPlanner::Data {
 	struct Stop : PlannedStop {
 		std::vector<TileIndex> anchors; ///< The existing track where trains arrive.
 		uint network = 0; ///< The connected track it is part of.
+		uint platforms = 1; ///< Number of platforms.
+		uint waiting_trains = 0; ///< Number of trains that wait for a full load here.
+		CargoTypes served{}; ///< Cargo that own trains collect already.
 		bool may_wait = false; ///< Whether a waiting train leaves room for others.
 		CargoTypes produces{}; ///< Cargo that comes from here.
 		CargoTypes accepts{}; ///< Cargo that is wanted here.
@@ -248,7 +270,10 @@ struct TrainPlanner::Data {
 	static Trackdir KeyTrackdir(NodeKey key) { return static_cast<Trackdir>(key & 0xF); }
 
 	Phase phase = Phase::Done; ///< What is being done.
+	static constexpr uint SINGLE_LINE_PERCENT = 70; ///< From how much shared track on it is a single line.
+
 	size_t progress = 0; ///< How far it is.
+	bool full = false; ///< Whether there was a route without room for another train.
 	CompanyID company = CompanyID::Invalid(); ///< For whom this is.
 	TileIndex wanted_track = INVALID_TILE; ///< Only look at the track that is connected to this.
 
@@ -257,6 +282,7 @@ struct TrainPlanner::Data {
 	std::vector<bool> network_used; ///< Whether there are trains on each network.
 	std::vector<Stop> stops; ///< All stops.
 	std::map<std::pair<StationID, CargoType>, uint> train_capacity; ///< Room per month on own trains, for each station.
+	std::map<StationID, uint> waiting_trains; ///< Number of own trains that wait for a full load at each station.
 	std::map<std::pair<uint, IndustryID>, std::vector<Place>> industry_places; ///< Where an industry can be reached.
 	std::map<std::pair<uint, TownID>, std::vector<Place>> town_places; ///< Where a town can be reached.
 	std::map<std::pair<size_t, size_t>, Way> ways; ///< The ways between stops.
@@ -273,6 +299,7 @@ struct TrainPlanner::Data {
 	bool TryPlace(TileIndex tile);
 	void FillStop(Stop &stop);
 	void FindWays(size_t from);
+	bool HasRoom(size_t from, size_t to) const;
 	void ChooseRoutes();
 	void Examine(size_t index);
 
@@ -345,6 +372,7 @@ void TrainPlanner::Data::FindStops()
 		for (const Order &order : v->Orders()) {
 			if (!order.IsType(OT_GOTO_STATION) || order.GetLoadType() == OrderLoadType::NoLoad) continue;
 			if (!seen.insert(order.GetDestination().ToStationID()).second) continue;
+			if (order.IsFullLoadOrder()) this->waiting_trains[order.GetDestination().ToStationID()]++;
 			for (const CargoSpec *cs : CargoSpec::Iterate()) {
 				if (capacity[cs->Index()] == 0) continue;
 				this->train_capacity[{order.GetDestination().ToStationID(), cs->Index()}] += EstimateMonthlyRoom(v, capacity[cs->Index()]);
@@ -380,6 +408,8 @@ void TrainPlanner::Data::FindStops()
 			}
 		}
 		for (auto &[number, stop] : parts) {
+			stop.platforms = platforms[number];
+			stop.waiting_trains = this->waiting_trains[st->index];
 			stop.may_wait = platforms[number] > 1 || ends[number];
 			this->FillStop(stop);
 			this->stops.push_back(std::move(stop));
@@ -497,6 +527,7 @@ void TrainPlanner::Data::FillStop(Stop &stop)
 			usage += used;
 			if (it != this->train_capacity.end() && it->second > used) room += it->second - used;
 		}
+		if (usage > 0 || room > 0) stop.served.Set(cargo);
 		uint rating = GOOD_RATING;
 		if (st != nullptr && st->goods[cargo].HasRating()) rating = std::max<uint>(rating, ToPercent8(st->goods[cargo].rating));
 		uint free = GetFreeCargo(production[cargo], usage, rating, room);
@@ -560,7 +591,7 @@ bool TrainPlanner::Data::HasBlockSignals(TileIndex start) const
 bool TrainPlanner::Data::TryPlace(TileIndex tile)
 {
 	RailType railtype = GetRailType(tile);
-	if (!ValParamRailType(railtype)) return false;
+	if (!HasRailTypeAvail(_local_company, railtype)) return false;
 	Axis axis = GetTrackBits(tile) == TrackBits{Track::X} ? Axis::X : Axis::Y;
 	TileIndexDiffC along = axis == Axis::X ? TileIndexDiffC{1, 0} : TileIndexDiffC{0, 1};
 
@@ -627,7 +658,10 @@ bool TrainPlanner::Data::TryPlace(TileIndex tile)
 
 				bool fits = true;
 				int size = axis == Axis::X ? design.width : design.height;
-				for (int i = 0; i < size && fits; i++) fits = is_straight(axis == Axis::X ? TileAddWrap(corner, i, row) : TileAddWrap(corner, row, i));
+				for (int i = 0; i < size && fits; i++) {
+					TileIndex t = axis == Axis::X ? TileAddWrap(corner, i, row) : TileAddWrap(corner, row, i);
+					fits = is_straight(t) && IsStraightAround(t, axis);
+				}
 				if (!fits) continue;
 
 				stop.kind = PlannedStop::Kind::Siding;
@@ -887,8 +921,9 @@ PlannedDepot TrainPlanner::Data::FindDepot(size_t index, size_t other)
 		if (place.tile != INVALID_TILE || !IsPlainRailTile(tile) || HasSignals(tile) || !IsTileFlat(tile) || is_reserved(tile)) continue;
 		TrackBits bits = GetTrackBits(tile);
 		if (bits != TrackBits{Track::X} && bits != TrackBits{Track::Y}) continue;
+		if (!IsStraightAround(tile, bits == TrackBits{Track::X} ? Axis::X : Axis::Y)) continue;
 		RailType railtype = GetRailType(tile);
-		if (!ValParamRailType(railtype)) continue;
+		if (!HasRailTypeAvail(_local_company, railtype)) continue;
 		DiagDirection side = AxisToDiagDir(bits == TrackBits{Track::X} ? Axis::Y : Axis::X);
 		for (DiagDirection exit : {side, ReverseDiagDir(side)}) {
 			TileIndex depot = AddTileIndexDiffCWrap(tile, TileIndexDiffCByDiagDir(ReverseDiagDir(exit)));
@@ -904,12 +939,62 @@ PlannedDepot TrainPlanner::Data::FindDepot(size_t index, size_t other)
 	return place;
 }
 
+/**
+ * Whether another train fits between two stops without blocking those that are there.
+ * On a single line a train can only leave when the one coming towards it has a platform to go to. When there
+ * are as many platforms as trains at both ends that always works, otherwise all may end up waiting for each other.
+ */
+bool TrainPlanner::Data::HasRoom(size_t from, size_t to) const
+{
+	const Way &there = this->ways.at({from, to}), &back = this->ways.at({to, from});
+	const Stop &a = this->stops[from], &b = this->stops[to];
+	std::set<TileIndex> tiles(there.tiles.begin(), there.tiles.end());
+	size_t shared = std::ranges::count_if(back.tiles, [&tiles](TileIndex tile) { return tiles.contains(tile); });
+	auto has_signals = [](TileIndex tile) { return IsPlainRailTile(tile) && HasSignals(tile); };
+	bool signals = std::ranges::any_of(there.tiles, has_signals) || std::ranges::any_of(back.tiles, has_signals);
+	/* With two tracks they only share what is in front of the stations. */
+	bool single = shared * 100 > std::min(there.tiles.size(), back.tiles.size()) * SINGLE_LINE_PERCENT;
+	if (signals && !single) return true;
+
+	tiles.insert(back.tiles.begin(), back.tiles.end());
+	uint at_a = 0, at_b = 0, any = 0;
+	for (const Train *v : Train::Iterate()) {
+		if (v->owner != this->company || !v->IsFrontEngine()) continue;
+		auto calls_at = [v](const Stop &stop) {
+			return stop.kind == PlannedStop::Kind::Existing && std::ranges::any_of(v->Orders(), [&stop](const Order &o) { return o.IsType(OT_GOTO_STATION) && o.GetDestination() == stop.station; });
+		};
+		bool uses_a = calls_at(a), uses_b = calls_at(b);
+		if (!uses_a && !uses_b) {
+			if (!tiles.contains(v->tile)) continue;
+			/* It passes through. */
+			uses_a = uses_b = true;
+		}
+		any++;
+		at_a += uses_a;
+		at_b += uses_b;
+	}
+	/* Block signals let trains drive towards each other on a single line. */
+	auto has_block_signals = [](TileIndex tile) {
+		if (!IsPlainRailTile(tile) || !HasSignals(tile)) return false;
+		return std::ranges::any_of(std::initializer_list<Track>{Track::X, Track::Y, Track::Upper, Track::Lower, Track::Left, Track::Right}, [tile](Track track) {
+			return GetTrackBits(tile).Test(track) && HasSignalOnTrack(tile, track) && !IsPbsSignal(GetSignalType(tile, track));
+		});
+	};
+	if (!signals || std::ranges::any_of(tiles, has_block_signals)) return any == 0;
+	return at_a < a.platforms && at_b < b.platforms;
+}
+
 /** Compare all combinations roughly, and keep the best. */
 void TrainPlanner::Data::ChooseRoutes()
 {
 	for (const auto &[key, way] : this->ways) {
 		auto [from, to] = key;
-		if (!this->ways.contains({to, from})) continue; // There is no way back.
+		auto back = this->ways.find({to, from});
+		if (back == this->ways.end()) continue; // There is no way back.
+		if (!this->HasRoom(from, to)) {
+			this->full = true;
+			continue;
+		}
 		const Stop &a = this->stops[from], &b = this->stops[to];
 		uint distance = DistanceManhattan(a.tile, b.tile);
 		/* About the time at 100 km/h. */
@@ -1042,6 +1127,21 @@ std::optional<TrainPlan> TrainPlanner::Data::Evaluate(size_t index, const Engine
 	trip.cargo_back = route.both_ways ? to.free[route.cargo] * 12 : 0;
 	trip.full_load = !route.both_ways && from.may_wait;
 	TripResult trips = GetTrips(trip);
+	/* Nobody else comes for the cargo: then the rating depends on this train alone. The less it gets, the longer it waits. */
+	bool alone_there = !from.served.Test(route.cargo), alone_back = route.both_ways && !to.served.Test(route.cargo);
+	if (alone_there || alone_back) {
+		const uint there = trip.cargo_there, back = trip.cargo_back;
+		for (int i = 0; i < 4 && trips.trips_x16 != 0; i++) {
+			uint32_t cycle = static_cast<uint32_t>(static_cast<uint64_t>(TICKS_PER_YEAR) * 16 / trips.trips_x16);
+			uint rating = GetServiceRating(std::min(trip.ticks_travel, cycle), cycle, figures.max_speed);
+			if (alone_there) trip.cargo_there = there * std::min(rating, GOOD_RATING) / GOOD_RATING;
+			if (alone_back) trip.cargo_back = back * std::min(rating, GOOD_RATING) / GOOD_RATING;
+			trips = GetTrips(trip);
+		}
+	}
+	/* When trains that wait for a full load occupy all platforms, the others have to take turns. With the same cargo that is
+	 * part of the amount already, unless there is only one platform. */
+	if (from.waiting_trains >= from.platforms && (from.platforms == 1 || !from.served.Test(route.cargo))) trips.trips_x16 = trips.trips_x16 * from.platforms / (from.waiting_trains + 1);
 	if (trips.trips_x16 == 0) return std::nullopt;
 
 	auto income = [&](uint load, uint32_t ticks) -> Money {
@@ -1274,7 +1374,7 @@ bool TrainPlanner::Step(std::chrono::microseconds time)
 			case Data::Phase::Choose:
 				d.ChooseRoutes();
 				if (d.routes.empty()) {
-					stop(STR_TRAIN_PLANNER_NO_ROUTE);
+					stop(this->data->full ? STR_TRAIN_PLANNER_NO_ROOM : STR_TRAIN_PLANNER_NO_ROUTE);
 				} else {
 					next(Data::Phase::Examine);
 				}
@@ -1333,7 +1433,7 @@ void TrainPlanner::MakePlans()
 	std::set<std::pair<size_t, CargoType>> seen;
 	std::erase_if(this->plans, [this, &seen](const TrainPlan &p) { return !seen.emplace(this->data->routes[p.route].from, p.cargo).second; });
 	if (this->plans.size() > MAX_PLANS) this->plans.resize(MAX_PLANS);
-	this->problem = this->plans.empty() ? STR_TRAIN_PLANNER_NO_PROFIT : STR_NULL;
+	this->problem = !this->plans.empty() ? STR_NULL : this->data->full ? STR_TRAIN_PLANNER_NO_ROOM : STR_TRAIN_PLANNER_NO_PROFIT;
 }
 
 /**
@@ -1405,4 +1505,56 @@ std::vector<TileIndex> TrainPlanner::GetWay(const TrainPlan &plan) const
 	const Data::Route &route = this->data->routes[plan.route];
 	auto it = this->data->ways.find({route.from, route.to});
 	return it == this->data->ways.end() ? std::vector<TileIndex>{} : it->second.tiles;
+}
+
+/** Describe the traffic on the way of a plan, for testing. */
+std::string TrainPlanner::Describe(const TrainPlan &plan) const
+{
+	const Data::Route &route = this->data->routes[plan.route];
+	const auto &there = this->data->ways.at({route.from, route.to}), &back = this->data->ways.at({route.to, route.from});
+	std::set<TileIndex> tiles(there.tiles.begin(), there.tiles.end());
+	uint shared = 0, signals = 0, block = 0, run = 0, longest = 0;
+	for (TileIndex tile : back.tiles) {
+		bool same = tiles.contains(tile);
+		shared += same;
+		run = same ? run + 1 : 0;
+		longest = std::max(longest, run);
+	}
+	for (TileIndex tile : there.tiles) {
+		if (!IsPlainRailTile(tile) || !HasSignals(tile)) continue;
+		signals++;
+		for (Track track : GetTrackBits(tile)) block += HasSignalOnTrack(tile, track) && !IsPbsSignal(GetSignalType(tile, track));
+	}
+	auto count = [](const PlannedStop &stop) {
+		std::string result;
+		if (stop.kind != PlannedStop::Kind::Existing) return result;
+		uint platforms = 0;
+		const Station *st = Station::Get(stop.station);
+		for (TileIndex tile : st->train_station) {
+			if (!st->TileBelongsToRailStation(tile)) continue;
+			platforms += !IsCompatibleTrainStationTile(tile - TileOffsByAxis(GetRailStationAxis(tile)), tile);
+		}
+		result = fmt::format("{} platforms of {}, trains", platforms, stop.length);
+		for (const Train *v : Train::Iterate()) {
+			if (!v->IsFrontEngine()) continue;
+			for (const Order &o : v->Orders()) {
+				if (!o.IsType(OT_GOTO_STATION) || o.GetDestination() != stop.station) continue;
+				result += fmt::format(" {}{}{}", CeilDiv(v->gcache.cached_total_length, TILE_SIZE), o.IsFullLoadOrder() ? "f" : "", v->cur_speed == 0 && !v->current_order.IsType(OT_LOADING) ? "h" : "");
+				break;
+			}
+		}
+		return result;
+	};
+	const Data::Stop &a = this->data->stops[route.from];
+	std::string supply;
+	if (a.kind == PlannedStop::Kind::Existing) {
+		const GoodsEntry &ge = Station::Get(a.station)->goods[route.cargo];
+		uint production = 0;
+		for (IndustryID id : a.industries) {
+			for (const auto &p : Industry::Get(id)->produced) if (p.cargo == route.cargo) production += p.history[LAST_MONTH].production;
+		}
+		auto it = this->data->train_capacity.find({a.station, route.cargo});
+		supply = fmt::format("free {} production {} used {} room {} waiting {} rating {}", a.free[route.cargo], production, GetMonthlyUsage(ge), it == this->data->train_capacity.end() ? 0 : it->second, ge.AvailableCount(), ToPercent8(ge.rating));
+	}
+	return supply + fmt::format(" way {}+{} shared {} longest {} signals {} block {} | A {} | B {}", there.tiles.size(), back.tiles.size(), shared, longest, signals, block, count(plan.from), count(plan.to));
 }

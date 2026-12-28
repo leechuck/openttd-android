@@ -495,6 +495,7 @@ STR_TRAIN_PLANNER_NO_COMPANY                                    :{SILVER}You nee
 STR_TRAIN_PLANNER_NO_TRACK                                      :{SILVER}You have no railway track yet. Build a line that passes something that produces cargo and something that wants it, then come back.
 STR_TRAIN_PLANNER_NO_TRACK_HERE                                 :{SILVER}There is none of your track here.
 STR_TRAIN_PLANNER_NO_ROUTE                                      :{SILVER}Your track does not connect a place with cargo to one that wants it, at least 20 tiles apart, with a way back. Extend it, and check one-way signals.
+STR_TRAIN_PLANNER_NO_ROOM                                       :{SILVER}Your track has no room for another train: they would block each other. On a single line, each train needs its own platform at both ends, and path signals. Add a platform, or a second track.
 STR_TRAIN_PLANNER_NO_PROFIT                                     :{SILVER}No train on this track would make a profit now. The cargo may be carried already, the platforms may be short, or there may be no room for a depot.
 
 STR_ERROR_TRAIN_PLANNER                                         :{WHITE}Can't buy this train...
@@ -511,6 +512,7 @@ STR_ADVISOR_REFRESH_TOOLTIP                                     :{BLACK}The sugg
 STR_ADVISOR_NOTHING                                             :{BLACK}Nothing to improve was found. Well done!
 STR_ADVISOR_LOAN                                                :{BLACK}You have plenty of money. Paying back your loan of {CURRENCY_LONG} saves the interest
 STR_ADVISOR_INDUSTRY                                            :{WHITE}{INDUSTRY}{BLACK} produced {CARGO_LONG} last month, and nobody collects it. {INDUSTRY} accepts it, {NUM} tiles away
+STR_ADVISOR_INDUSTRY_TRACK                                      :{WHITE}{INDUSTRY}{BLACK} produced {CARGO_LONG} last month, and nobody collects it. Your track passes it: tap here to see which train would fit
 STR_ADVISOR_VEHICLE_LOST                                        :{WHITE}{VEHICLE}{BLACK} can't find its way. Check for missing track, one-way signals, and its orders
 STR_ADVISOR_VEHICLE_ORDERS                                      :{WHITE}{VEHICLE}{BLACK} needs at least two orders to earn money
 STR_ADVISOR_VEHICLE_OLD                                         :{WHITE}{VEHICLE}{BLACK} is very old, and breaks down more and more. Replace it

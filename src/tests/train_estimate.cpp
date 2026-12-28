@@ -78,9 +78,26 @@ TEST_CASE("TrainEstimate - cargo that is left")
 	CHECK(GetFreeCargo(100, 0, 60, 0) == 60);
 	CHECK(GetFreeCargo(100, 60, 60, 0) == 0);
 	CHECK(GetFreeCargo(100, 90, 60, 0) == 0);
-	CHECK(GetFreeCargo(100, 0, 60, 40) == 40);
+	CHECK(GetFreeCargo(100, 0, 60, 40) == 30);
 	CHECK(GetFreeCargo(100, 0, 60, 1000) == 0);
 	CHECK(GetFreeCargo(0, 0, 60, 0) == 0);
+}
+
+TEST_CASE("TrainEstimate - rating by how often a train comes")
+{
+	/* Always a train there. */
+	CHECK(GetServiceRating(0, 1000, 85) == (130 + 63) * 100 / 255);
+	/* The longer it is away, the worse. */
+	uint last = 100;
+	for (uint32_t away : {500, 1000, 2000, 4000, 8000}) {
+		uint rating = GetServiceRating(away, away + 500, 120);
+		CHECK(rating < last);
+		last = rating;
+	}
+	CHECK(last >= 25);
+	/* Fast trains are liked. */
+	CHECK(GetServiceRating(2000, 2500, 200) > GetServiceRating(2000, 2500, 100));
+	CHECK(GetServiceRating(0, 0, 0) > 0);
 }
 
 TEST_CASE("TrainEstimate - trips")

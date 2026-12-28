@@ -22,9 +22,11 @@ The design is described in [the proposal](../superpowers/specs/2026-12-28-3d-vie
 - **Ready-made layouts**: stations, a junction, a passing loop, a platform beside the line and a depot, which connect to existing track.
 - **Report** for each station: the rating and what it is made of.
 - **Tips**: what could be improved in the company, only when asked.
-- **New train** (in progress): see below.
+- **New train**: suggests and buys complete trains; see below.
 
-## New train (in progress)
+## New train
+
+<img src="screenshots/newtrain.jpg" width="300" alt="The list of suggested trains, with cargo, price and yearly profit">
 
 Suggests complete trains for the track you already have: what to carry, from where to where, which engine and how many wagons,
 with the price and the expected profit per year. You can look for the best profit, the lowest price or the fastest trip, change
@@ -35,12 +37,23 @@ How it works:
 
 1. It follows your track, including signals and one-way sections, to find what is connected.
 2. It lists the stations on it, and the places beside it where a station would fit.
+   On a single line it only suggests another train when all trains have a platform at both ends and the signals are path signals;
+   otherwise they could end up waiting for each other forever.
 3. It pairs places that supply a cargo with places that accept it, leaving out cargo that other vehicles already carry.
 4. For each pair it tries the engines and wagons on sale, estimates the travel time from power, weight, slopes and curves, and
    from that the yearly profit.
 5. Buying gives the ordinary commands one after another, so it needs nothing special from a server.
 
-The estimates have automatic tests. The search, the window and buying have not been tried in real games yet.
+It was tried on 32 generated maps (256x256 tiles) where a computer opponent had built the track, each played on for over two years:
+
+| Track | Trains bought | Within 30% of the expected profit | Middle result |
+|---|---|---|---|
+| With its stations and trains | 19 | 13 | 97% of the expected profit |
+| Bare, so with new stations and depots | 116 | 89 | 94% of the expected profit |
+
+None of these trains got lost or jammed. Another 8 on the bare track, for goods and steel, earned nothing, because the test had removed the
+trains that supplied those factories. The expected profit is an estimate: what an industry produces changes over the years.
+
 See the [design](../superpowers/specs/2026-12-28-new-train-assistant-design.md) and the
 [plan](../superpowers/plans/2026-12-28-new-train-assistant.md).
 

@@ -11,6 +11,11 @@ a plan into regular commands, one at a time. `train_planner_gui` shows the list 
 
 **Spec:** `docs/superpowers/specs/2026-12-28-new-train-assistant-design.md`
 
+**Status, 2026-12-28:** built. Measured on 32 maps: 13 of 19 trains between existing stations and 89 of 124 on bare track were within
+30% of the estimate, so the goal of 8 in 10 was missed. The window, tips and buying were tried on an emulator, and buying on a local server.
+Not tried: the button in the depot window, copying an identical train, loose wagons in the depot, a failing engine command, the phone held
+sideways, and a real phone. The boxes below were not kept up to date.
+
 ## Global Constraints
 
 - No new commands, callbacks, savegame data or settings that are synchronised: unmodified servers must accept the app.

@@ -16,6 +16,7 @@
 #include "dropdown_func.h"
 #include "dropdown_type.h"
 #include "gfx_func.h"
+#include "gui.h"
 #include "map_func.h"
 #include "sound_func.h"
 #include "strings_func.h"
@@ -225,8 +226,10 @@ struct TrainPlannerWindow : Window {
 			return;
 		}
 
-		Rect row = r.WithHeight(this->resize.step_height);
-		Money money = GetAvailableMoneyForCommand();
+		/* Not the step of the window: that also depends on the details. */
+		const int row_height = this->GetWidget<NWidgetBase>(WID_TP_LIST)->resize_y;
+		Rect row = r.WithHeight(row_height);
+		Money money = GetAvailableMoney(_local_company);
 		auto [first, last] = this->vscroll->GetVisibleRangeIterators(plans);
 		for (auto it = first; it != last; ++it) {
 			const TrainPlan &p = *it;
@@ -242,7 +245,7 @@ struct TrainPlannerWindow : Window {
 				DrawString(ir, GetString(STR_TRAIN_PLANNER_ITEM_PRICE, p.wagons, p.price, p.profit));
 			}
 			if (it + 1 != last) GfxFillRect(row.left + WidgetDimensions::scaled.framerect.left, row.bottom, row.right - WidgetDimensions::scaled.framerect.right, row.bottom, PC_GREY);
-			row = row.Translate(0, this->resize.step_height);
+			row = row.Translate(0, row_height);
 		}
 	}
 
@@ -324,6 +327,11 @@ struct TrainPlannerWindow : Window {
 				break;
 
 			case WID_TP_BUY:
+				if (_shift_pressed) {
+					/* Only show the price. */
+					ShowEstimatedCostOrIncome(this->plan->price, _cursor.pos.x, _cursor.pos.y);
+					break;
+				}
 				if (!BuyPlannedTrain(*this->plan)) {
 					/* Something is different now, or there is not enough money. */
 					this->Search();
