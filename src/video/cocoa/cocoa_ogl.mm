@@ -34,6 +34,7 @@
 #include "../../gfx_func.h"
 #include "../../framerate_type.h"
 #include "../opengl.h"
+#include "../view3d_gl.h"
 
 #import <dlfcn.h>
 #import <OpenGL/OpenGL.h>
@@ -60,9 +61,11 @@ static OGLProc GetOGLProcAddressCallback(const char *proc)
 @interface OTTD_CGLLayer : CAOpenGLLayer {
 @private
 	CGLContextObj _context;
+	CGLContextObj _drawingContext;
 }
 
 @property (class) bool allowSoftware;
+- (void)prepareMap;
 + (CGLPixelFormatObj)defaultPixelFormat;
 
 - (instancetype)initWithContext:(CGLContextObj)context;
@@ -97,7 +100,7 @@ static bool _allowSoftware;
 		kCGLPFAOpenGLProfile, (CGLPixelFormatAttribute)kCGLOGLPVersion_3_2_Core,
 		kCGLPFAColorSize, (CGLPixelFormatAttribute)24,
 		kCGLPFAAlphaSize, (CGLPixelFormatAttribute)0,
-		kCGLPFADepthSize, (CGLPixelFormatAttribute)0,
+		kCGLPFADepthSize, (CGLPixelFormatAttribute)24,
 		kCGLPFADoubleBuffer,
 		kCGLPFAAllowOfflineRenderers,
 		kCGLPFASupportsAutomaticGraphicsSwitching,
@@ -130,9 +133,35 @@ static bool _allowSoftware;
 	return ctx;
 }
 
+/* VAOs and framebuffer objects belong to the layer context. Prepare the
+ * scene there while the game-state lock is held, before Core Animation draws. */
+- (void)prepareMap
+{
+	if (_drawingContext == nullptr) return;
+	CGLContextObj previous = CGLGetCurrentContext();
+	CGLSetCurrentContext(_drawingContext);
+	View3DPrepare();
+	CGLSetCurrentContext(previous);
+}
+
+- (void)releaseCGLContext:(CGLContextObj)ctx
+{
+	if (_drawingContext == ctx) _drawingContext = nullptr;
+	[ super releaseCGLContext:ctx ];
+}
+
 - (void)drawInCGLContext:(CGLContextObj)ctx pixelFormat:(CGLPixelFormatObj)pf forLayerTime:(CFTimeInterval)t displayTime:(nullable const CVTimeStamp *)ts
 {
 	CGLSetCurrentContext(ctx);
+
+	if (_drawingContext != ctx) {
+		_drawingContext = ctx;
+		View3DContextLost();
+		if (!View3DInit(GetOGLProcAddressCallback)) {
+			Debug(Facility::Driver, Severity::Critical, "3D view unavailable on this Mac");
+		}
+		MarkWholeScreenDirty();
+	}
 
 	OpenGLBackend::Get()->Paint();
 	OpenGLBackend::Get()->DrawMouseCursor();
@@ -240,6 +269,7 @@ void VideoDriver_CocoaOpenGL::PopulateSystemSprites()
 	VideoDriver_Cocoa::PopulateSystemSprites();
 
 	OpenGLBackend::Get()->PopulateCursorCache();
+	[ (OTTD_CGLLayer *)this->cocoaview.subviews[0].layer prepareMap ];
 }
 
 void VideoDriver_CocoaOpenGL::ClearSystemSprites()

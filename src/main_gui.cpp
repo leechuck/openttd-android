@@ -9,6 +9,7 @@
 
 #include "stdafx.h"
 #include "view3d.h"
+#include "gfx_func.h"
 #include "spritecache.h"
 #include "window_gui.h"
 #include "window_func.h"
@@ -434,6 +435,16 @@ struct MainWindow : Window
 
 	void OnScroll(Point delta) override
 	{
+		if (IsView3D(*this->viewport)) {
+			const float x = this->viewport->width * 0.5f;
+			const float y = this->viewport->height * 0.5f;
+			if (_shift_pressed) {
+				View3DTwist(1.0f, delta.x * 0.008f, x, y);
+			} else {
+				View3DPan(x, y, x - delta.x, y - delta.y);
+			}
+			return;
+		}
 		this->viewport->scrollpos_x += ScaleByZoom(delta.x, this->viewport->zoom);
 		this->viewport->scrollpos_y += ScaleByZoom(delta.y, this->viewport->zoom);
 		this->viewport->dest_scrollpos_x = this->viewport->scrollpos_x;

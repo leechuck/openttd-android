@@ -73,13 +73,21 @@ GL_FUNCTIONS(GL)
 
 /* ---- Shaders ---- */
 
-static const char * const VERTEX_COMMON = R"(#version 300 es
+#ifdef __APPLE__
+#define VIEW3D_VERSION "#version 150\n"
+#else
+#define VIEW3D_VERSION "#version 300 es\n"
+#endif
+
+static const char * const VERTEX_COMMON = VIEW3D_VERSION R"(
+#ifdef GL_ES
 precision highp float;
 precision highp int;
-layout(location = 0) in vec4 a_pos;
-layout(location = 1) in vec3 a_normal;
-layout(location = 2) in uint a_material;
-layout(location = 3) in vec4 a_colour;
+#endif
+in vec4 a_pos;
+in vec3 a_normal;
+in uint a_material;
+in vec4 a_colour;
 uniform mat4 u_matrix;
 uniform vec3 u_offset;
 uniform float u_fade;
@@ -119,10 +127,12 @@ void main()
 }
 )";
 
-static const char * const SCENE_FRAGMENT = R"(#version 300 es
+static const char * const SCENE_FRAGMENT = VIEW3D_VERSION R"(
+#ifdef GL_ES
 precision highp float;
 precision highp int;
 precision highp sampler2DShadow;
+#endif
 uniform sampler2DShadow u_shadow;
 uniform vec3 u_eye;
 uniform vec3 u_sun;
@@ -213,8 +223,10 @@ void main()
 }
 )";
 
-static const char * const SHADOW_FRAGMENT = R"(#version 300 es
+static const char * const SHADOW_FRAGMENT = VIEW3D_VERSION R"(
+#ifdef GL_ES
 precision mediump float;
+#endif
 void main() {}
 )";
 
@@ -237,16 +249,20 @@ void main()
 }
 )";
 
-static const char * const FLAT_FRAGMENT = R"(#version 300 es
+static const char * const FLAT_FRAGMENT = VIEW3D_VERSION R"(
+#ifdef GL_ES
 precision mediump float;
+#endif
 uniform float u_alpha;
 in vec4 v_colour;
 out vec4 colour;
 void main() { colour = vec4(v_colour.rgb, v_colour.a * u_alpha); }
 )";
 
-static const char * const LABEL_VERTEX = R"(#version 300 es
+static const char * const LABEL_VERTEX = VIEW3D_VERSION R"(
+#ifdef GL_ES
 precision highp float;
+#endif
 uniform vec4 u_rect;
 uniform vec2 u_screen;
 out vec2 v_uv;
@@ -258,8 +274,10 @@ void main()
 }
 )";
 
-static const char * const LABEL_FRAGMENT = R"(#version 300 es
+static const char * const LABEL_FRAGMENT = VIEW3D_VERSION R"(
+#ifdef GL_ES
 precision highp float;
+#endif
 uniform sampler2D u_texture;
 uniform vec4 u_rect;
 in vec2 v_uv;
@@ -364,6 +382,11 @@ static bool LinkProgram(Program3D &p, std::initializer_list<const char *> vertex
 	p.id = _glCreateProgram();
 	_glAttachShader(p.id, vs);
 	_glAttachShader(p.id, fs);
+	/* GLSL 1.50 has no explicit vertex attribute locations. */
+	_glBindAttribLocation(p.id, 0, "a_pos");
+	_glBindAttribLocation(p.id, 1, "a_normal");
+	_glBindAttribLocation(p.id, 2, "a_material");
+	_glBindAttribLocation(p.id, 3, "a_colour");
 	_glLinkProgram(p.id);
 	_glDeleteShader(vs);
 	_glDeleteShader(fs);
@@ -406,7 +429,7 @@ static void NeedIndices(uint quads)
 	for (uint32_t i = 0; i < _r.index_quads; i++) {
 		for (uint32_t j : {0, 1, 2, 0, 2, 3}) indices.push_back(i * 4 + j);
 	}
-	_glBindVertexArray(0);
+	_glBindVertexArray(_r.empty_vao);
 	_glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, _r.index_buffer);
 	_glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(uint32_t), indices.data(), GL_STATIC_DRAW);
 }
@@ -496,7 +519,12 @@ bool View3DInit(GetOGLProcAddressProc get_proc)
 	if (!usable) return false;
 
 	GLint depth = 0, samples = 0;
+#ifdef __APPLE__
+	glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, screen == 0 ? GL_DEPTH : GL_DEPTH_ATTACHMENT,
+			GL_FRAMEBUFFER_ATTACHMENT_DEPTH_SIZE, &depth);
+#else
 	_glGetIntegerv(GL_DEPTH_BITS, &depth);
+#endif
 	_glGetIntegerv(GL_SAMPLES, &samples);
 	Debug(Facility::Driver, Severity::Error, "3D view: depth buffer with {} bits, {} samples", depth, samples);
 	if (depth < 16) return false;
