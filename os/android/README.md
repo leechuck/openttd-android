@@ -17,8 +17,7 @@ desktop interface is kept; input is designed around a mouse:
 | Hold, then drag                      | Drag a vehicle in a depot or an entry in a list |
 | Back button / gesture                | Put away the tool, or close the top window |
 
-  The bar at the bottom right has Ctrl, a cost preview (Shift) and a button to stop building or close a window.
-  When there is nothing to stop or close, that button opens suggestions for improving your company ("Tips").
+  While a tool is selected, the bar with the large buttons has Ctrl, a cost preview (Shift) and a button to stop building.
 - Alternatively (see App settings) the touch screen acts as a **trackpad** that moves the cursor:
 
 | Gesture                              | Action                                 |
@@ -34,7 +33,7 @@ desktop interface is kept; input is designed around a mouse:
 | Back button / gesture                | Escape (close the top window)          |
 
 Savegames, scenarios, the configuration and downloaded content are stored in
-`Android/data/org.openttd.android/files/openttd/` on the device storage, which
+`Android/data/<id of the app>/files/openttd/` on the device storage, which
 is accessible over USB, so files can be copied in and out. On first start the
 app offers to use an `OpenTTD` folder in the root of the device storage instead,
 which file managers can reach and which survives uninstalling. Any other folder
@@ -80,6 +79,9 @@ Release builds (`./gradlew assembleRelease`) are signed with the key given by
 `openttd.keyPassword` (Gradle properties or `local.properties`), or the
 `OPENTTD_KEYSTORE*` / `OPENTTD_KEY_*` environment variables; without one they
 are signed with the debug key. The version code is the number of commits.
+
+To publish a fork, give it an id and a name of its own with `openttd.applicationId` and `openttd.appName`; otherwise it can't be
+installed next to the original app. `openttd.versionName` and `openttd.versionCode` set the version.
 
 ### Releases
 

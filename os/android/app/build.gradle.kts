@@ -32,7 +32,7 @@ val openttdVersion: String = Regex("""(?m)^\s+VERSION\s+(\d+)\.(\d+)""")
     .find(openttdRoot.resolve("CMakeLists.txt").readText())!!.let { "${it.groupValues[1]}.${it.groupValues[2]}" }
 
 /* Always increasing version code for Android: the number of commits. */
-val commitCount: Int = runCatching {
+val commitCount: Int = setting("openttd.versionCode", "OPENTTD_VERSION_CODE")?.toInt() ?: runCatching {
     providers.exec { commandLine("git", "-C", openttdRoot.path, "rev-list", "--count", "HEAD") }
         .standardOutput.asText.get().trim().toInt()
 }.getOrDefault(1)
@@ -53,13 +53,14 @@ android {
     ndkVersion = "29.0.14206865"
 
     defaultConfig {
-        applicationId = "org.openttd.android"
+        /* Forks that are published need their own id, or they can't be installed next to the original app. */
+        applicationId = setting("openttd.applicationId", "OPENTTD_APPLICATION_ID") ?: "org.openttd.android"
         minSdk = 28
         targetSdk = 36
         versionCode = commitCount
         versionName = setting("openttd.versionName", "OPENTTD_VERSION_NAME") ?: "$openttdVersion-android"
         if (nightly) applicationIdSuffix = ".nightly"
-        resValue("string", "app_name", if (nightly) "OpenTTD Touch Nightly" else "OpenTTD Touch")
+        resValue("string", "app_name", setting("openttd.appName", "OPENTTD_APP_NAME") ?: if (nightly) "OpenTTD Touch Nightly" else "OpenTTD Touch")
 
         ndk {
             abiFilters += abis

@@ -65,7 +65,38 @@ See the [design](../superpowers/specs/2026-12-28-new-train-assistant-design.md) 
 | Travel time and profit estimates | `src/train_estimate.cpp` |
 | Finding trains, buying them, the window | `src/train_planner*.cpp` |
 
-## Bundled computer opponents
+## Computer opponents
 
-`os/android/opponents` has unmodified computer opponents and the libraries they need, from OpenTTD's online content.
-Each archive contains its own licence.
+AIAI, AAAHogEx, OpexAI and SimpleAI are included, with the libraries they need, unmodified from OpenTTD's online content.
+They are in `os/android/opponents`.
+
+## What is not changed
+
+- The rules of the game, savegames and what is sent to servers are those of OpenTTD 16.0, so games can be moved between this app,
+  the original app and the desktop, and public servers for 16.0 can be joined.
+- The desktop windows are all still there, and a mouse and keyboard work as before.
+
+## Known limits
+
+- Planting trees in groups and buying vehicles happen without asking first.
+- The expected profit of a suggested train is an estimate, see above.
+- It was tried on few devices. If the 3D view is slow or wrong, switch it off in the settings ("Show the map in 3D").
+
+## Licences
+
+OpenTTD and the Android port are licensed under the GNU General Public License version 2 ([COPYING.md](../../COPYING.md)), and so is
+everything this fork adds. The changes were made in December 2026; the history of this repository shows each of them.
+
+Included parts with their own licence:
+
+| Part | Licence |
+|---|---|
+| Third-party code in the OpenTTD sources | see [Licensing](../../README.md#30-licensing) in OpenTTD's readme |
+| Libraries in the app (SDL, FreeType, ICU, curl, OpenSSL and others) | see [THIRD_PARTY_LICENSES.txt](../../os/android/opponents/openttd/THIRD_PARTY_LICENSES.txt) |
+| OpenGFX2 (graphics), OpenMSX (music) | GNU GPL version 2 |
+| OpenSFX (sounds) | Creative Commons, or GNU GPL version 2 or later, or CDDL 1.1, depending on the part; see its `license.txt` |
+| Computer opponents AIAI, SimpleAI | GNU GPL version 2 |
+| Computer opponents AAAHogEx, OpexAI | GNU GPL version 3 |
+| Libraries of the computer opponents | GNU GPL version 2; MinchinWeb's MetaLibrary has a permissive licence |
+
+The computer opponents are separate programs that the game runs as scripts. Each archive contains its licence and source code.

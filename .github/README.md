@@ -1,72 +1,57 @@
-# OpenTTD Touch
+# OpenTTD Touch 3D
 
-**The full OpenTTD for Android, with controls built for a touch screen.**
+**OpenTTD for Android phones, with a 3D view, large buttons and help with building.**
 
-This is the regular desktop [OpenTTD](https://www.openttd.org) (the open source remake of Transport Tycoon Deluxe) packaged as an Android app. The whole desktop interface is kept, and it follows OpenTTD's releases, so you play the real game, not a cut-down port.
+This is a fork of [psyycker/openttd-android](https://github.com/psyycker/openttd-android) ("OpenTTD Touch"), which packages the desktop
+version of [OpenTTD](https://www.openttd.org), the open source remake of Transport Tycoon Deluxe, as an Android app. It is unofficial, and not
+made by or affiliated with the OpenTTD team or the author of the original app.
 
-[**Download the latest release**](https://github.com/psyycker/openttd-android/releases/latest) · [Nightly build](https://github.com/psyycker/openttd-android/releases/tag/nightly) · [Report a problem](https://github.com/psyycker/openttd-android/issues) · [Ideas and questions](https://github.com/psyycker/openttd-android/discussions)
-
-> **This is a fork** of [psyycker/openttd-android](https://github.com/psyycker/openttd-android), which made the Android app. It adds a 3D view, an interface for the phone and help with building; see [what this fork adds](../docs/android/FORK.md). It has no ready-made download: the links above lead to the original app, without these additions. To get them, [build it yourself](../os/android/README.md#building).
+[**Download**](https://github.com/leechuck/openttd-android/releases/latest) · [What is different](../docs/android/FORK.md) · [Report a problem](https://github.com/leechuck/openttd-android/issues) · [The original app](https://github.com/psyycker/openttd-android)
 
 <p align="center">
-  <img src="../docs/android/screenshots/map.jpg" width="23%" alt="The 3D view with an airport, a railway and a factory">
-  <img src="../docs/android/screenshots/track.jpg" width="23%" alt="Planning a railway line, with its price and a Build button">
-  <img src="../docs/android/screenshots/menu.jpg" width="23%" alt="The menu, with large buttons near the thumb">
-  <img src="../docs/android/screenshots/industry.jpg" width="23%" alt="A mine with its station in the 3D view">
+  <img src="../docs/android/screenshots/map.jpg" width="19%" alt="The 3D view with an airport, a railway and a factory">
+  <img src="../docs/android/screenshots/track.jpg" width="19%" alt="Planning a railway line, with its price and a Build button">
+  <img src="../docs/android/screenshots/menu.jpg" width="19%" alt="The menu, with large buttons near the thumb">
+  <img src="../docs/android/screenshots/industry.jpg" width="19%" alt="A mine with its station in the 3D view">
+  <img src="../docs/android/screenshots/newtrain.jpg" width="19%" alt="The list of suggested trains">
 </p>
 
-## What you get
+## Differences from the original app, in short
 
-- **The real game.** The same OpenTTD as on desktop: all the windows and settings, with the free OpenGFX, OpenSFX and OpenMSX base sets included.
-- **Touch controls that work like a trackpad.** Move the cursor with one finger, tap to click, two fingers to scroll, pinch to zoom (gestures below).
-- **Optional on-screen joystick** to scroll the map with your thumb.
-- **Optional on-screen left and right mouse buttons**, for a left- or right-handed position.
-- **An editor for the on-screen controls**, so you can place them where your thumbs reach.
-- **Mouse and keyboard support.** A USB or Bluetooth mouse and keyboard work as on desktop, with right-drag scrolling, the scroll wheel and all hotkeys.
-- **Your files, where you can reach them.** Choose any folder for savegames, scenarios and downloaded content, such as an `OpenTTD` folder in the root of your storage that survives uninstalling.
-- **Rendering on OpenGL ES 3**, falling back to software rendering if the device can't do it.
-- **Stays current.** New OpenTTD betas, release candidates and final releases are picked up automatically (see below).
+| | OpenTTD Touch (original) | This fork |
+|---|---|---|
+| Map | Classic graphics | 3D, can be turned with two fingers; classic graphics in the settings |
+| Touch | Moves a cursor, like a trackpad | Touch things directly; trackpad in the app settings |
+| Menus | Those of the desktop | Large buttons near the thumb |
+| Building | At once | Shows the place and the price first, and builds after pressing *Build* |
+| Help | – | Ready-made track layouts, station reports, tips, and suggestions for complete trains |
+| Computer opponents | To download | Four included |
+
+The rules of the game, savegames and multiplayer are those of OpenTTD 16.0. [All differences](../docs/android/FORK.md).
 
 ## Install
 
-1. Download the APK from the [latest release](https://github.com/psyycker/openttd-android/releases/latest).
-2. Open it on your phone or tablet. Android will ask you to allow installing apps from your browser or file manager; allow it.
-3. Start **OpenTTD Touch**. On first start it offers a folder for your savegames and settings.
+1. Download the APK from the [latest release](https://github.com/leechuck/openttd-android/releases/latest). It is large, because of the detailed graphics.
+2. Open it on the phone, and allow installing apps from your browser or file manager when Android asks.
+3. Start **OpenTTD Touch 3D**. On first start it offers a folder for savegames and settings.
 
-Requires **Android 9 or newer** on a 64-bit ARM (arm64) device, which covers practically all current phones and tablets.
+It needs **Android 9 or newer** on a 64-bit ARM (arm64) device, with about 1 GB of free space. It is a separate app, so it can be
+installed next to the original one. To continue the games of the original app, choose the same folder in both.
 
-Updates are normal APKs signed with the same key, so install each new one over the old.
+New versions are not installed automatically: download the new APK and install it over the old one.
 
-## Two versions
+## Licence
 
-| | Release (**OpenTTD Touch**) | Nightly (**OpenTTD Touch Nightly**) |
-|---|---|---|
-| Based on | The latest OpenTTD final release | OpenTTD's development version (latest beta or release candidate) |
-| When it updates | Within a day of a new final release | Every night, when something changed |
-| Installs as | The main app | A separate app, so you can keep both |
-| Multiplayer | Identifies as that OpenTTD release, so it can join its servers | Only with identical builds |
-| Pick this if | You just want to play | You want to try what's coming |
+OpenTTD, the Android port and everything added here are licensed under the **GNU General Public License version 2**: see
+[COPYING.md](../COPYING.md). You may use, change and share it under that licence; it comes without any warranty. The source code of each
+release is this repository at the tag of that release.
 
-## Touch gestures
+Some included parts have licences of their own; see [Licences](../docs/android/FORK.md#licences).
 
-| Gesture | Action |
-|---|---|
-| One finger drag | Move the cursor |
-| Tap | Left click |
-| Double tap | Double click |
-| Tap, then touch again and drag | Drag with the left button held (e.g. build a line of track) |
-| Two finger tap | Right click |
-| Two finger drag | Scroll the map, or the list under the cursor |
-| Pinch | Zoom the map at the cursor |
-| Three finger tap | Show or hide the on-screen keyboard |
-| Back button or gesture | Escape (closes the top window) |
+## Credits
 
-The app's own settings (on-screen controls, storage location) are in OpenTTD's main menu and settings menu.
+All credit for the game goes to the [OpenTTD contributors](../CREDITS.md), and for the Android port to
+[psyycker](https://github.com/psyycker/openttd-android). Please report problems with this fork [here](https://github.com/leechuck/openttd-android/issues), not to them.
+The changes in this fork were written with the help of an AI model (Claude).
 
-## About this project
-
-OpenTTD Touch is an unofficial Android build and is not made by or affiliated with the OpenTTD team. All credit for the game goes to the [OpenTTD contributors](https://github.com/OpenTTD/OpenTTD/blob/master/CREDITS.md); the Android port, touch controls and release automation live in this repository, on top of the OpenTTD sources, with only the changes the Android port needs (mainly in `os/android`, the video driver and the OS layer). Bugs in the game itself belong with [OpenTTD](https://github.com/OpenTTD/OpenTTD/issues); problems with the app, controls or install belong [here](https://github.com/psyycker/openttd-android/issues).
-
-OpenTTD is licensed under the GNU General Public License version 2.0, as is this port. See [COPYING.md](../COPYING.md).
-
-To build it yourself, see [os/android/README.md](../os/android/README.md). OpenTTD's own readme, with the desktop documentation, is [here](../README.md).
+To build it yourself, see [os/android/README.md](../os/android/README.md#building). OpenTTD's own readme is [here](../README.md).
