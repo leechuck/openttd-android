@@ -28,6 +28,9 @@ enum VehicleViewWidgets : WidgetID {
 	WID_VV_TURN_AROUND,        ///< Turn this vehicle around.
 	WID_VV_FORCE_PROCEED,      ///< Force this vehicle to pass a signal at danger.
 	WID_VV_FORCE_PROCEED_SEL,  ///< Container for 'force proceed' button, which can be hidden.
+	WID_VV_TROUBLE_SEL,        ///< Container for #WID_VV_TROUBLE, which is only for trains of the player.
+	WID_VV_ROUTE,              ///< Show the stops of the train on the map.
+	WID_VV_TROUBLE,            ///< Find out what is wrong with the train.
 	WID_VV_HONK_HORN,          ///< Honk the vehicles horn (not drawn on UI, only used for hotkey).
 };
 

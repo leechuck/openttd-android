@@ -10,13 +10,23 @@
 #ifndef TRAIN_PLANNER_BUILD_H
 #define TRAIN_PLANNER_BUILD_H
 
+#include "route_planner.h"
 #include "train_planner.h"
 #include "vehicle_type.h"
 
-bool BuyPlannedTrain(const TrainPlan &plan);
+bool BuyPlannedTrain(const TrainPlan &plan, const PlannedTrack *track = nullptr);
 bool IsBuyingTrain();
+size_t GetPurchaseStepsLeft();
+bool HasFailedLine();
+void KeepFailedLine();
+void RemoveFailedLine();
+void ConsoleFailRoute(uint steps);
+void ConsoleRouteStatus();
+
+static constexpr int ROUTE_PLANNER_NUMBER = 1; ///< Window number of the window for a new line; the other one of its class has suggestions for trains.
 bool TrainPlannerBuilt(const CommandCost &result, VehicleID vehicle);
 std::string GetPlannedStopName(const PlannedStop &stop);
+void ConsoleBuildRoutes(uint count, bool towns);
 void ConsolePlanTrains(PlanStyle style, std::optional<uint32_t> buy);
 
 #endif /* TRAIN_PLANNER_BUILD_H */

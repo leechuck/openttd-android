@@ -61,6 +61,9 @@ public:
 	void LongPress(float x, float y) override;
 	void EndLongPress() override;
 	void StartAiming(float x, float y) override;
+	void GrabHandle(float x, float y) override;
+	void MoveHandle(float x, float y) override;
+	void DropHandle(bool keep) override;
 	void BeginPan(float x, float y) override;
 	void Pan(float dx, float dy) override;
 	void BeginListScroll(float x, float y) override;

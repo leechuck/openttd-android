@@ -152,6 +152,72 @@ static Scrollbar *GetUsedScrollbar(Window *w, const NWidgetCore *nwid)
 	return sb != nullptr && sb->GetCapacity() > 0 && sb->GetCount() > sb->GetCapacity() ? sb : nullptr;
 }
 
+/** Get the tile at a position of the main window, or \c INVALID_TILE. */
+static TileIndex GetTileAt(float x, float y, bool clamp_to_map)
+{
+	const Window *w = GetMainWindow();
+	if (w == nullptr || w->viewport == nullptr) return INVALID_TILE;
+	Point pt = TranslateXYToTileCoord(*w->viewport, static_cast<int>(x), static_cast<int>(y), clamp_to_map);
+	return pt.x < 0 ? INVALID_TILE : TileVirtXY(pt.x, pt.y);
+}
+
+/**
+ * Find something on the map that a finger can move, right under it or close to it.
+ * @return The window it belongs to and its tile.
+ */
+static std::pair<Window *, TileIndex> FindMapHandle(float x, float y)
+{
+	auto find = [](float x, float y) -> std::pair<Window *, TileIndex> {
+		TileIndex tile = GetTileAt(x, y, false);
+		if (tile == INVALID_TILE) return {nullptr, INVALID_TILE};
+		for (Window *w : Window::IterateFromFront()) {
+			if (w->IsMapHandle(tile)) return {w, tile};
+		}
+		return {nullptr, INVALID_TILE};
+	};
+
+	if (auto found = find(x, y); found.first != nullptr) return found;
+	for (float radius : {7.0f, 14.0f}) {
+		for (const auto &[dx, dy] : SNAP_DIRECTIONS) {
+			if (auto found = find(x + dx * radius * _touch.density, y + dy * radius * _touch.density); found.first != nullptr) return found;
+		}
+	}
+	return {nullptr, INVALID_TILE};
+}
+
+/** Get the window with something that is moved on the map. */
+static Window *GetHandleWindow()
+{
+	for (Window *w : Window::Iterate()) {
+		if (w->flags.Test(WindowFlag::MapHandle)) return w;
+	}
+	return nullptr;
+}
+
+void GameTouchHost::GrabHandle(float x, float y)
+{
+	auto [w, tile] = FindMapHandle(x, y);
+	if (w == nullptr) return;
+	w->flags.Set(WindowFlag::MapHandle);
+	w->OnMapHandleGrab(tile);
+}
+
+void GameTouchHost::MoveHandle(float x, float y)
+{
+	Window *w = GetHandleWindow();
+	if (w == nullptr) return;
+	TileIndex tile = GetTileAt(x, y, true);
+	if (tile != INVALID_TILE) w->OnMapHandleMove(tile);
+}
+
+void GameTouchHost::DropHandle(bool keep)
+{
+	Window *w = GetHandleWindow();
+	if (w == nullptr) return;
+	w->flags.Reset(WindowFlag::MapHandle);
+	w->OnMapHandleDrop(keep);
+}
+
 TouchTarget GameTouchHost::Classify(float x, float y)
 {
 	Point pt = SnapToTarget(x, y);
@@ -162,8 +228,10 @@ TouchTarget GameTouchHost::Classify(float x, float y)
 		if (_game_mode == GameMode::Menu || HasModalProgress()) return TouchTarget::None;
 		if (HasTouchTool()) {
 			const Window *tool = _thd.GetCallbackWnd();
+			if (tool != nullptr && tool->IsMapPicker()) return TouchTarget::Map;
 			return tool != nullptr && tool->IsPointPlacement() ? TouchTarget::PointTool : TouchTarget::DrawTool;
 		}
+		if (w == GetMainWindow() && FindMapHandle(x, y).first != nullptr) return TouchTarget::Handle;
 		return w->flags.Test(WindowFlag::DisableVpScroll) ? TouchTarget::Window : TouchTarget::Map;
 	}
 
@@ -247,6 +315,11 @@ void GameTouchHost::Tap(float x, float y)
 	Point pt = SnapToTarget(x, y);
 	if (IsPlaceSizingHeld() && !IsPlacePointHeld() && FindWindowFromPt(pt.x, pt.y) == GetMainWindow()) {
 		VpCancelPlaceSizing();
+		return;
+	}
+	if (this->Classify(x, y) == TouchTarget::Handle) {
+		auto [handle, tile] = FindMapHandle(x, y);
+		handle->OnMapHandleTap(tile);
 		return;
 	}
 	this->Press(x, y);

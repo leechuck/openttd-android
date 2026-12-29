@@ -61,6 +61,7 @@ struct PlannedDepot {
 	TileIndex track = INVALID_TILE; ///< The track to connect it to, if it has to be built.
 	DiagDirection dir = DiagDirection::Invalid; ///< Exit of the depot.
 	Money cost = 0; ///< Price of building it.
+	bool straight = false; ///< Connect it with straight track only, because the line has a diagonal piece there.
 
 	bool IsNew() const { return this->track != INVALID_TILE; }
 };
@@ -80,12 +81,35 @@ struct TrainPlan {
 	uint8_t max_wagons = 0; ///< Number of wagons that fit.
 	Money train_price = 0; ///< Price of the train.
 	Money price = 0; ///< Price of everything.
-	Money profit = 0; ///< Expected profit per year.
+	Money profit = 0; ///< Expected profit per year, after setting aside money for a new train and for what is built.
+	Money yearly = 0; ///< Expected profit per year as the game shows it for the train.
 	uint amount = 0; ///< Cargo per month that is waiting for a train.
 	uint distance = 0; ///< Distance in tiles.
 	uint32_t ticks = 0; ///< Time for going there.
 	int64_t order_value = 0; ///< For sorting; high is good.
 	size_t route = 0; ///< The route within the planner.
+};
+
+/** Something a train passes: a piece of track, or the end of a tunnel or bridge. */
+struct WayPiece {
+	Direction direction; ///< Direction of the train.
+	int8_t climb; ///< 1 for uphill, -1 for downhill.
+	uint16_t max_speed; ///< Speed limit, 0 for none.
+	uint8_t curve_speed; ///< How much faster curves are than on normal rail.
+	uint inside; ///< Number of tiles in the tunnel or on the bridge that follow.
+};
+
+/** A line that is not built yet. */
+struct PlannedLine {
+	RailType railtype = INVALID_RAILTYPE; ///< Type of the track.
+	PlannedStop from; ///< Where to load.
+	PlannedStop to; ///< Where to unload.
+	PlannedDepot depot; ///< The depot.
+	CargoTypes cargoes{}; ///< What it is for.
+	std::vector<RouteStep> there; ///< The way there.
+	std::vector<RouteStep> back; ///< The way back.
+	std::vector<TileIndex> tiles; ///< To show it.
+	Money cost = 0; ///< Price of the track, without stations and depot.
 };
 
 /** The parts of a plan the player can choose differently. */
@@ -106,6 +130,7 @@ public:
 
 	void Start(PlanStyle style, TileIndex track = INVALID_TILE);
 	void SetStyle(PlanStyle style);
+	bool PlanLine(const PlannedLine &line, PlanStyle style);
 	bool Step(std::chrono::microseconds time);
 
 	bool IsReady() const;
@@ -127,6 +152,7 @@ private:
 	void MakePlans();
 };
 
+std::vector<RouteStep> MakeRouteSteps(std::span<const WayPiece> pieces);
 CommandCost CheckPlannedStop(const PlannedStop &stop, RailType railtype);
 CommandCost CheckPlannedDepot(const PlannedDepot &depot, RailType railtype);
 TrackBits GetDepotTracks(const PlannedDepot &depot);

@@ -406,6 +406,7 @@ STR_DOCK_SIGN                                                   :Sign
 STR_DOCK_LAND_OBJECTS                                           :Land & objects
 STR_DOCK_TOWN_MENU                                              :Towns & houses
 STR_DOCK_TRAINS                                                 :Trains
+STR_DOCK_ROUTES                                                 :Routes
 STR_DOCK_ROAD_VEHICLES                                          :Road vehicles
 STR_DOCK_SHIPS                                                  :Ships
 STR_DOCK_AIRCRAFT                                               :Aircraft
@@ -440,6 +441,7 @@ STR_DOCK_HELP                                                   :Help & tools
 STR_DOCK_NORTH                                                  :North up
 
 STR_DOCK_NEW_TRAIN                                              :New train
+STR_DOCK_NEW_ROUTE                                              :New route
 
 # Suggestions for trains
 STR_TRAIN_PLANNER_BUTTON                                        :{BLACK}Suggest a train
@@ -497,6 +499,143 @@ STR_TRAIN_PLANNER_NO_TRACK_HERE                                 :{SILVER}There i
 STR_TRAIN_PLANNER_NO_ROUTE                                      :{SILVER}Your track does not connect a place with cargo to one that wants it, at least 20 tiles apart, with a way back. Extend it, and check one-way signals.
 STR_TRAIN_PLANNER_NO_ROOM                                       :{SILVER}Your track has no room for another train: they would block each other. On a single line, each train needs its own platform at both ends, and path signals. Add a platform, or a second track.
 STR_TRAIN_PLANNER_NO_PROFIT                                     :{SILVER}No train on this track would make a profit now. The cargo may be carried already, the platforms may be short, or there may be no room for a depot.
+
+STR_ROUTE_BUTTON                                                :{BLACK}Route
+STR_ROUTE_BUTTON_TOOLTIP                                        :{BLACK}Go through the stops of this train on the map, and change how it goes there
+STR_ROUTE_CAPTION                                               :{WHITE}Route of {VEHICLE}
+STR_ROUTE_EMPTY                                                 :This train has no stops yet. Open its orders to add some.
+STR_ROUTE_STOP                                                  :Stop {NUM} of {NUM}: {RAW_STRING}.
+STR_ROUTE_ON_THE_WAY                                            :The train is on its way here.
+STR_ROUTE_IS_HERE                                               :The train is here now.
+STR_ROUTE_DEPOT                                                 :the depot
+STR_ROUTE_NEAREST_DEPOT                                         :the nearest depot
+STR_ROUTE_PASSES                                                :Passes through without stopping.
+STR_ROUTE_FULL_LOAD                                             :Waits here for a full load.
+STR_ROUTE_ONLY_UNLOADS                                          :Unloads here, and leaves empty.
+STR_ROUTE_LOADS                                                 :Unloads here, and loads what is waiting.
+STR_ROUTE_CARGO                                                 :{CARGO_LONG} waiting, rating {NUM}%.
+STR_ROUTE_DEPOT_STOPS                                           :Stops here until you start it again.
+STR_ROUTE_DEPOT_IF_NEEDED                                       :Gets service here, but only comes when it needs it.
+STR_ROUTE_DEPOT_ALWAYS                                          :Gets service here every time.
+STR_ROUTE_NEXT                                                  :Next is {RAW_STRING}, {NUM} tile{P "" s} away.
+STR_ROUTE_SHARED                                                :{NUM} train{P " uses" "s use"} these orders.
+STR_ROUTE_NO_DEPOT                                              :There is no depot that trains can reach from here. Build one beside the track first.
+STR_ROUTE_PREVIOUS                                              :{BLACK}<
+STR_ROUTE_PREVIOUS_TOOLTIP                                      :{BLACK}Show the previous stop
+STR_ROUTE_NEXT_STOP                                             :{BLACK}>
+STR_ROUTE_NEXT_STOP_TOOLTIP                                     :{BLACK}Show the next stop
+STR_ROUTE_GO                                                    :{BLACK}Go here now
+STR_ROUTE_GO_TOOLTIP                                            :{BLACK}Let the train go straight to this stop, and leave out the ones before it. Its orders stay as they are
+STR_ROUTE_DIRECT                                                :{BLACK}Go straight
+STR_ROUTE_DIRECT_TOOLTIP                                        :{BLACK}Do not stop at other stations on the way. This changes all trains that use these orders
+STR_ROUTE_SERVICE                                               :{BLACK}Service after this
+STR_ROUTE_SERVICE_TOOLTIP                                       :{BLACK}Visit the nearest depot after this stop when service is needed. This changes all trains that use these orders
+STR_ROUTE_LIST_CAPTION                                          :{WHITE}Routes
+STR_ROUTE_LIST_ITEM                                             :{WHITE}{RAW_STRING}{}{BLACK}{NUM} stop{P "" s}, {NUM} train{P "" s}, {CURRENCY_LONG} last year
+STR_ROUTE_LIST_NOTHING                                          :{BLACK}There are no trains with stops yet
+
+STR_TROUBLE_BUTTON                                              :{BLACK}What is wrong?
+STR_TROUBLE_BUTTON_TOOLTIP                                      :{BLACK}Find out why this train does not get anywhere, or why it loses money
+STR_TROUBLE_MARK                                                :{WHITE} ! 
+STR_TROUBLE_CAPTION_TRAIN                                       :{WHITE}{VEHICLE}: what is wrong?
+STR_TROUBLE_CAPTION_STATION                                     :{WHITE}{STATION}: what is wrong?
+STR_TROUBLE_DEPOT                                               :the depot
+STR_TROUBLE_DAYS                                                :{VEHICLE} has not got anywhere for {NUM} day{P "" s}.
+STR_TROUBLE_DAYS_ITSELF                                         :It has not got anywhere for {NUM} day{P "" s}.
+STR_TROUBLE_IN_THE_WAY                                          :{VEHICLE} is in its way.
+STR_TROUBLE_HELD_UP                                             :This holds up {NUM} trains.
+STR_TROUBLE_NONE                                                :Nothing is wrong here.
+STR_TROUBLE_SOLVED                                              :Solved: nothing is wrong here any more.
+STR_TROUBLE_WAITING                                             :It is fine. It waits for {VEHICLE}, which will go on by itself.
+STR_TROUBLE_UNCLEAR                                             :{VEHICLE} finds no free way to {RAW_STRING}.
+STR_TROUBLE_STOPPED                                             :{VEHICLE} is stopped on the line. Start it to let it go on.
+STR_TROUBLE_IN_DEPOT                                            :{VEHICLE} is stopped in a depot. Start it when it should run.
+STR_TROUBLE_CRASHED                                             :{VEHICLE} had an accident. The track will be cleared soon.
+STR_TROUBLE_BROKEN_DOWN                                         :{VEHICLE} has broken down. It goes on after a short repair.
+STR_TROUBLE_NO_POWER                                            :{VEHICLE} gets no power: its engine can't work on this type of track.
+STR_TROUBLE_FULL_LOAD                                           :{VEHICLE} waits at {RAW_STRING} for a full load of {STRING}: {NUM} of {NUM} so far.
+STR_TROUBLE_CIRCLE                                              :{VEHICLE} and {NUM} other{P "" s} wait for each other, so none of them can go on. They need a place to pass each other.
+STR_TROUBLE_CIRCLE_TURN                                         :{VEHICLE} and {NUM} other{P "" s} wait for each other, so none of them can go on. It may help if {VEHICLE} turns around. To prevent it, they need a place to pass each other.
+STR_TROUBLE_PLATFORMS                                           :All platforms of {RAW_STRING} that it can reach are in use. More platforms would help.
+STR_TROUBLE_FEW_ORDERS                                          :{VEHICLE} needs at least two stops in its orders.
+STR_TROUBLE_BAD_ORDER                                           :{VEHICLE} can't stop at {RAW_STRING}. Give it another stop.
+STR_TROUBLE_GAP                                                 :{VEHICLE} can't get to {RAW_STRING}: the track does not go on here.
+STR_TROUBLE_ONE_WAY                                             :{VEHICLE} can't get to {RAW_STRING}: the one-way signal here only lets trains through from the other side.
+STR_TROUBLE_WRONG_TRACK                                         :{VEHICLE} can't get to {RAW_STRING}: it can't use the type of track here.
+STR_TROUBLE_LOST                                                :{VEHICLE} does not find a way to {RAW_STRING}.
+STR_TROUBLE_UNRELIABLE                                          :{VEHICLE} breaks down often. A depot along its way would keep it in shape.
+STR_TROUBLE_OLD                                                 :{VEHICLE} is very old, and will break down more and more. Replace it.
+STR_TROUBLE_LOSES                                               :{VEHICLE} lost {CURRENCY_LONG} last year.
+STR_TROUBLE_LOSES_WAITING                                       :It spends {NUM}% of its time waiting for free track.
+STR_TROUBLE_LOSES_EMPTY                                         :It is nearly empty: on average only {NUM}% full. It needs a place with more cargo, or fewer trains there.
+STR_TROUBLE_LOSES_SHORT                                         :Its trip of {NUM} tile{P "" s} is too short to pay.
+STR_TROUBLE_LOSES_STANDING                                      :It spends {NUM}% of its time standing in stations.
+STR_TROUBLE_LOSES_UNKNOWN                                       :The reason is not clear yet.
+STR_TROUBLE_UNSERVED                                            :No train has {RAW_STRING} in its orders, but {CARGO_LONG} waiting there.
+STR_TROUBLE_START                                               :{BLACK}Start
+STR_TROUBLE_START_TOOLTIP                                       :{BLACK}Start the stopped train
+STR_TROUBLE_LEAVE                                               :{BLACK}Leave now
+STR_TROUBLE_LEAVE_TOOLTIP                                       :{BLACK}Let the train leave this once without a full load. Its orders stay as they are
+STR_TROUBLE_TURN                                                :{BLACK}Turn around
+STR_TROUBLE_TURN_TOOLTIP                                        :{BLACK}Let one of the trains go the other way
+STR_TROUBLE_SERVICE                                             :{BLACK}Service
+STR_TROUBLE_SERVICE_TOOLTIP                                     :{BLACK}Send the train to the nearest depot for service. After that it goes on
+STR_TROUBLE_SEND_TO_DEPOT                                       :{BLACK}Send to depot
+STR_TROUBLE_SEND_TO_DEPOT_TOOLTIP                               :{BLACK}Send the train to the nearest depot and stop it there, so that you can replace it
+STR_TROUBLE_SHOW_TRAIN                                          :{BLACK}Show train
+STR_TROUBLE_SHOW_PLACE                                          :{BLACK}Show reason
+STR_TROUBLE_SHOW_TOOLTIP                                        :{BLACK}Move the map to the train, or to the reason
+STR_TROUBLE_ORDERS                                              :{BLACK}Orders
+STR_TROUBLE_NEW_TRAIN                                           :{BLACK}New train
+STR_TROUBLE_REPORT                                              :{BLACK}Report
+STR_TROUBLE_TRAIN                                               :{BLACK}Open train
+STR_TROUBLE_OPEN_TOOLTIP                                        :{BLACK}Open the window where you can change something
+
+STR_ROUTE_PLANNER_CAPTION                                       :{WHITE}New route
+STR_ROUTE_PLANNER_PICK_FROM                                     :{SILVER}Touch the industry or town where to load
+STR_ROUTE_PLANNER_PICK_TO                                       :{SILVER}Now touch where to deliver. Industries that want something from there are marked
+STR_ROUTE_PLANNER_SHORTEST                                      :{BLACK}Shortest
+STR_ROUTE_PLANNER_SHORTEST_TOOLTIP                              :{BLACK}Only care about the number of tiles
+STR_ROUTE_PLANNER_FASTEST                                       :{BLACK}Fastest
+STR_ROUTE_PLANNER_FASTEST_TOOLTIP                               :{BLACK}Only care about the travel time
+STR_ROUTE_PLANNER_CHEAPEST                                      :{BLACK}Cheapest
+STR_ROUTE_PLANNER_CHEAPEST_TOOLTIP                              :{BLACK}Only care about the price
+STR_ROUTE_PLANNER_BAR_SHORT                                     :{BLACK}Short
+STR_ROUTE_PLANNER_BAR_FAST                                      :{BLACK}Fast
+STR_ROUTE_PLANNER_BAR_CHEAP                                     :{BLACK}Cheap
+STR_ROUTE_PLANNER_BAR_TOOLTIP                                   :{BLACK}How important this is, compared with the others
+STR_ROUTE_PLANNER_SEARCHING                                     :{SILVER}Looking for a line...
+STR_ROUTE_PLANNER_BUILDING                                      :{SILVER}Building: {COMMA} step{P "" s} left
+STR_ROUTE_PLANNER_REMOVING                                      :{SILVER}Removing: {COMMA} step{P "" s} left
+STR_ROUTE_PLANNER_FAILED                                        :{ORANGE}Something was in the way, so the line is not finished. What should happen to it?
+STR_ROUTE_PLANNER_AROUND                                        :{BLACK}Way around
+STR_ROUTE_PLANNER_AROUND_TOOLTIP                                :{BLACK}Remove what was built of this line, and look for another line between the same places
+STR_ROUTE_PLANNER_KEEP                                          :{BLACK}Keep
+STR_ROUTE_PLANNER_KEEP_TOOLTIP                                  :{BLACK}Keep what was built, to finish it yourself
+STR_ROUTE_PLANNER_REMOVE                                        :{BLACK}Remove
+STR_ROUTE_PLANNER_REMOVE_TOOLTIP                                :{BLACK}Remove what was built of this line, and nothing else
+STR_ROUTE_PLANNER_LINE                                          :{BLACK}{COMMA} tile{P "" s}{RAW_STRING}. Every trip takes about {COMMA} day{P "" s}
+STR_ROUTE_PLANNER_BEND                                          :{SILVER}Drag the line on the map to bend it
+STR_ROUTE_PLANNER_BENT                                          :{SILVER}Drag a pin to move it, touch it to remove it
+STR_ROUTE_PLANNER_CANNOT_BEND                                   :{ORANGE}No line is possible through there
+STR_ROUTE_PLANNER_LINE_BRIDGES                                  :, {COMMA} bridge{P "" s}
+STR_ROUTE_PLANNER_LINE_TUNNELS                                  :, {COMMA} tunnel{P "" s}
+STR_ROUTE_PLANNER_TOTAL_TOO_EXPENSIVE                           :{BLACK}Price: {RED}{CURRENCY_LONG}, more than you have
+STR_ROUTE_PLANNER_LOSS                                          :{BLACK}Loss: about {RED}{CURRENCY_LONG} a year
+STR_ROUTE_PLANNER_CARGO_CHOICE                                  :{STRING}, about {CURRENCY_LONG} a year
+STR_ROUTE_PLANNER_CARGO_TOOLTIP                                 :{BLACK}Choose another cargo
+STR_ROUTE_PLANNER_RESTART                                       :{BLACK}Other places
+STR_ROUTE_PLANNER_RESTART_TOOLTIP                               :{BLACK}Choose the places again
+STR_ROUTE_PLANNER_BUILD                                         :{BLACK}Build
+STR_ROUTE_PLANNER_BUILD_TOOLTIP                                 :{BLACK}Build the line with its stations and depot, buy the train and send it on its way
+STR_ROUTE_PLANNER_SAME_PLACE                                    :{SILVER}Choose two different places, further apart.
+STR_ROUTE_PLANNER_NO_PLACE                                      :{SILVER}Choose an industry or a house of a town.
+STR_ROUTE_PLANNER_NO_CARGO                                      :{SILVER}Nothing from the first place is wanted at the second one.
+STR_ROUTE_PLANNER_NO_PLATFORM                                   :{SILVER}There is no room for a station near one of the places.
+STR_ROUTE_PLANNER_NO_WAY                                        :{SILVER}There is no way for a line: water, buildings or steep land are in between.
+STR_ROUTE_PLANNER_TOO_FAR                                       :{SILVER}These places are too far apart.
+STR_ROUTE_PLANNER_NO_TRAIN                                      :{SILVER}There is no train on sale that fits.
+STR_ROUTE_PLANNER_NO_DEPOT                                      :{SILVER}There is no room for a depot beside the line.
 
 STR_ERROR_TRAIN_PLANNER                                         :{WHITE}Can't buy this train...
 STR_ERROR_TRAIN_PLANNER_CHANGED                                 :{WHITE}... something has changed; look for suggestions again
@@ -1743,6 +1882,9 @@ STR_CONFIG_SETTING_ORDER_REVIEW_HELPTEXT                        :When enabled, t
 STR_CONFIG_SETTING_ORDER_REVIEW_OFF                             :No
 STR_CONFIG_SETTING_ORDER_REVIEW_EXDEPOT                         :Yes, but exclude stopped vehicles
 STR_CONFIG_SETTING_ORDER_REVIEW_ON                              :Of all vehicles
+
+STR_CONFIG_SETTING_TROUBLE_MARKS                                :Mark trains and stations in trouble on the map: {STRING2}
+STR_CONFIG_SETTING_TROUBLE_MARKS_HELPTEXT                       :Show a red mark above trains that are stuck, lost or lose money, and above stations that are forgotten. Touch it to find out what is wrong
 
 STR_CONFIG_SETTING_WARN_INCOME_LESS                             :Warn if a vehicle's income is negative: {STRING2}
 ###length 2

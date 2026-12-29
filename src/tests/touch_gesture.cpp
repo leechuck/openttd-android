@@ -36,6 +36,9 @@ public:
 	void LongPress(float x, float y) override { this->Add("hold", x, y); }
 	void EndLongPress() override { this->log.emplace_back("endhold"); }
 	void StartAiming(float x, float y) override { this->Add("aim", x, y); }
+	void GrabHandle(float x, float y) override { this->Add("grab", x, y); }
+	void MoveHandle(float x, float y) override { this->Add("move", x, y); }
+	void DropHandle(bool keep) override { this->log.emplace_back(keep ? "drop" : "back"); }
 	void BeginPan(float x, float y) override { this->Add("pan", x, y); }
 	void Pan(float dx, float dy) override { this->pan_x += dx; this->pan_y += dy; }
 	void BeginListScroll(float x, float y) override { this->Add("list", x, y); }
@@ -163,6 +166,31 @@ TEST_CASE("Touch - placing a single thing happens where the finger is lifted")
 	touch.Move(1, 140, 100, 16);
 	touch.Up(1, 32);
 	CHECK(host.log == Log{"hover 100,100", "hover 140,100", "tap 140,100"});
+}
+
+TEST_CASE("Touch - something on the map is moved with one finger, and put back by a second one")
+{
+	RecordingHost host;
+	host.target = TouchTarget::Handle;
+	TouchGestures touch(host);
+	touch.Down(1, 100, 100, 0);
+	touch.Up(1, 50);
+	CHECK(host.log == Log{"tap 100,100"});
+
+	host.log.clear();
+	touch.Down(1, 100, 100, 1000);
+	touch.Move(1, 140, 100, 1016);
+	touch.Move(1, 150, 110, 1032);
+	touch.Up(1, 1048);
+	CHECK(host.log == Log{"grab 100,100", "move 140,100", "move 150,110", "drop"});
+
+	host.log.clear();
+	touch.Down(1, 100, 100, 2000);
+	touch.Move(1, 140, 100, 2016);
+	touch.Down(2, 200, 100, 2032);
+	touch.Up(1, 2048);
+	touch.Up(2, 2064);
+	CHECK(host.log == Log{"grab 100,100", "move 140,100", "back", "pan 170,100"});
 }
 
 TEST_CASE("Touch - holding still with a tool allows to aim first")

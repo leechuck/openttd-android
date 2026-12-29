@@ -43,7 +43,10 @@
 #include "../strings_func.h"
 #include "../touch_func.h"
 #include "../town.h"
+#include "../train.h"
 #include "../transparency.h"
+#include "../trouble.h"
+#include "../trouble_gui.h"
 #include "../viewport_func.h"
 #include "../waypoint_base.h"
 #include "../window_func.h"
@@ -625,8 +628,20 @@ static void CollectLabels()
 		}
 	}
 
-	/* The nearest ones win when there is not enough room for all. */
-	std::ranges::stable_sort(labels, {}, [&](const Label3D &l) { Vec3 d = l.pos - c.target; return d.Dot(d) * (l.type == Label3D::Type::Town ? 0.6f : 1.0f); });
+	auto is_mark = [](const Label3D &l) { return l.type == Label3D::Type::TrainTrouble || l.type == Label3D::Type::StationTrouble; };
+	for (const Trouble &t : GetTroubleMarks()) {
+		static constexpr Colour3D RED{0xD5342B};
+		auto text = [] { return GetString(STR_TROUBLE_MARK); };
+		if (const Train *v = Train::GetIfValid(t.cause); v != nullptr) {
+			Vec3 pos = GetVehiclePosition3D(v->GetMovingFront());
+			add(Label3D::Type::TrainTrouble, v->index.base(), pos.x, pos.y, 1.3f, RED, text);
+		} else if (const Station *st = Station::GetIfValid(t.station); st != nullptr) {
+			add(Label3D::Type::StationTrouble, st->index.base(), TileX(st->xy) + 0.5f, TileY(st->xy) + 0.5f, 1.8f, RED, text);
+		}
+	}
+
+	/* The nearest ones win when there is not enough room for all; marks always do. */
+	std::ranges::stable_sort(labels, {}, [&](const Label3D &l) { Vec3 d = l.pos - c.target; return is_mark(l) ? -1.0f : d.Dot(d) * (l.type == Label3D::Type::Town ? 0.6f : 1.0f); });
 	uint shown = 0;
 	for (size_t i = 0; i < labels.size() && shown < 40; i++) {
 		Label3D &label = labels[i];

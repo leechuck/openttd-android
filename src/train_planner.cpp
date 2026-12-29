@@ -44,6 +44,7 @@
 #include "rail_cmd.h"
 #include "rail_design_build.h"
 #include "rail_map.h"
+#include "route_search.h"
 #include "settings_type.h"
 #include "station_base.h"
 #include "station_cmd.h"
@@ -65,6 +66,7 @@
 
 static constexpr uint32_t TICKS_PER_YEAR = Ticks::DAY_TICKS * EconomyTime::DAYS_IN_YEAR; ///< Length of a year.
 static constexpr int YEARS_FOR_BUILDINGS = 20; ///< New stations have to earn their price within this time.
+static constexpr int LINE_PROFIT_PERCENT = 75; ///< How much of the best profit the train for a new line has to make.
 static constexpr uint MIN_FREE_CARGO = 8; ///< Less cargo per month is not worth a train.
 
 /** Follow the track from one tile to the next, for trains of the local company. */
@@ -83,22 +85,6 @@ static std::optional<TrackStep> FollowTrack(TileIndex tile, Trackdir td, RailTyp
 	};
 	if (_settings_game.pf.forbid_90_deg) return follow(CFollowTrackRailNo90(_local_company, railtypes));
 	return follow(CFollowTrackRail(_local_company, railtypes));
-}
-
-/** Get the direction of a train on a piece of track. */
-static Direction TrackdirToDirection(Trackdir td)
-{
-	switch (td) {
-		case Trackdir::X_NE: return Direction::NE;
-		case Trackdir::Y_SE: return Direction::SE;
-		case Trackdir::Upper_E: case Trackdir::Lower_E: return Direction::E;
-		case Trackdir::Left_S: case Trackdir::Right_S: return Direction::S;
-		case Trackdir::X_SW: return Direction::SW;
-		case Trackdir::Y_NW: return Direction::NW;
-		case Trackdir::Upper_W: case Trackdir::Lower_W: return Direction::W;
-		case Trackdir::Left_N: case Trackdir::Right_N: return Direction::N;
-		default: NOT_REACHED();
-	}
 }
 
 /** Whether a train may not go here because of a one-way signal. */
@@ -164,6 +150,7 @@ CommandCost CheckPlannedStop(const PlannedStop &stop, RailType railtype)
 /** Get the tracks that connect a depot to straight track. */
 TrackBits GetDepotTracks(const PlannedDepot &depot)
 {
+	if (depot.straight) return DiagDirToDiagTrack(depot.dir);
 	/* A depot with its exit to the south-east lies to the north-west of the track, and so on. */
 	TrackBits tracks = DiagdirReachesTracks(depot.dir);
 	tracks.Reset(DiagDirToDiagTrack(depot.dir));
@@ -276,6 +263,8 @@ struct TrainPlanner::Data {
 	bool full = false; ///< Whether there was a route without room for another train.
 	CompanyID company = CompanyID::Invalid(); ///< For whom this is.
 	TileIndex wanted_track = INVALID_TILE; ///< Only look at the track that is connected to this.
+	RailType line_railtype = INVALID_RAILTYPE; ///< Type of the track, when it is about a line that does not exist yet.
+	Money line_cost = 0; ///< Price of that line.
 
 	std::vector<TileIndex> track; ///< All tiles with own track.
 	std::unordered_map<uint32_t, uint> network; ///< Number of the connected track for each tile.
@@ -723,17 +712,14 @@ void TrainPlanner::Data::ChoosePlaces()
 	}
 }
 
-/** Convert the nodes of a path to pieces with slopes and speed limits. */
-void TrainPlanner::Data::AddWay(size_t from, size_t to, const std::vector<NodeKey> &nodes)
+/**
+ * Convert the pieces of a way to steps with speed limits, also for curves.
+ * @param pieces Everything a train passes, in this order.
+ * @return The steps for GetTravelTicks.
+ */
+std::vector<RouteStep> MakeRouteSteps(std::span<const WayPiece> pieces)
 {
-	/* Where the sides of a tile are. */
-	auto height_at = [](TileIndex tile, DiagDirection side) {
-		static constexpr std::pair<int, int> offset[] = {{0, 8}, {8, 15}, {15, 8}, {8, 0}};
-		auto [x, y] = offset[to_underlying(side)];
-		return GetSlopePixelZ(TileX(tile) * TILE_SIZE + x, TileY(tile) * TILE_SIZE + y, true);
-	};
-
-	Way way;
+	std::vector<RouteStep> steps;
 	Direction last_direction = Direction::Invalid;
 	int last_turn = INT_MIN / 2;
 	DirDiff last_side = DirDiff::Same;
@@ -741,27 +727,15 @@ void TrainPlanner::Data::AddWay(size_t from, size_t to, const std::vector<NodeKe
 	int slow_until = 0;
 	uint16_t slow_speed = 0;
 
-	for (size_t i = 0; i < nodes.size(); i++) {
-		TileIndex tile = KeyTile(nodes[i]);
-		Trackdir td = KeyTrackdir(nodes[i]);
-		way.tiles.push_back(tile);
-		way.railtypes.Set(GetRailType(tile));
-
+	for (const WayPiece &piece : pieces) {
 		RouteStep step;
-		step.length = IsDiagonalTrackdir(td) ? 16 : 11;
-		step.max_speed = GetRailTypeInfo(GetRailType(tile))->max_speed;
-		if (!IsTileType(tile, TileType::TunnelBridge)) {
-			int rise = height_at(tile, TrackdirToExitdir(td)) - height_at(tile, TrackdirToExitdir(ReverseTrackdir(td)));
-			if (abs(rise) > 2) step.climb = rise > 0 ? 1 : -1;
-		} else if (IsBridge(tile)) {
-			uint16_t bridge = GetBridgeSpec(GetBridgeType(tile))->speed;
-			step.max_speed = step.max_speed == 0 ? bridge : std::min(step.max_speed, bridge);
-		}
+		step.length = IsDiagonalDirection(piece.direction) ? 16 : 11;
+		step.climb = piece.climb;
+		step.max_speed = piece.max_speed;
 
 		/* Like Train::GetCurveSpeedLimit. */
-		Direction direction = TrackdirToDirection(td);
-		if (last_direction != Direction::Invalid && direction != last_direction && _settings_game.vehicle.train_acceleration_model != AccelerationModel::Original) {
-			DirDiff side = DirDifference(last_direction, direction);
+		if (last_direction != Direction::Invalid && piece.direction != last_direction && _settings_game.vehicle.train_acceleration_model != AccelerationModel::Original) {
+			DirDiff side = DirDifference(last_direction, piece.direction);
 			int distance = position - last_turn;
 			int limit = 0;
 			if (side != DirDiff::Left45 && side != DirDiff::Right45) {
@@ -773,29 +747,61 @@ void TrainPlanner::Data::AddWay(size_t from, size_t to, const std::vector<NodeKe
 				limit = 232 - (13 - half_tiles) * (13 - half_tiles);
 			}
 			if (limit != 0) {
-				limit += limit / 2 * GetRailTypeInfo(GetRailType(tile))->curve_speed;
+				limit += limit / 2 * piece.curve_speed;
 				slow_speed = position < slow_until ? std::min<uint16_t>(slow_speed, limit) : limit;
 				slow_until = position + 4 * 16;
 			}
 			last_turn = position;
 			last_side = side;
 		}
-		last_direction = direction;
+		last_direction = piece.direction;
 		if (position < slow_until) step.max_speed = step.max_speed == 0 ? slow_speed : std::min(step.max_speed, slow_speed);
 
-		way.steps.push_back(step);
+		steps.push_back(step);
 		position += step.length;
 
 		/* Within a tunnel or on a bridge. */
-		if (i + 1 < nodes.size() && IsTileType(tile, TileType::TunnelBridge) && IsTileType(KeyTile(nodes[i + 1]), TileType::TunnelBridge)) {
-			step.climb = 0;
-			step.length = 16;
-			for (uint n = GetTunnelBridgeLength(tile, KeyTile(nodes[i + 1])); n > 0; n--) {
-				way.steps.push_back(step);
-				position += 16;
-			}
-		}
+		step.climb = 0;
+		step.length = 16;
+		steps.insert(steps.end(), piece.inside, step);
+		position += piece.inside * 16;
 	}
+	return steps;
+}
+
+/** Convert the nodes of a path to pieces with slopes and speed limits. */
+void TrainPlanner::Data::AddWay(size_t from, size_t to, const std::vector<NodeKey> &nodes)
+{
+	/* Where the sides of a tile are. */
+	auto height_at = [](TileIndex tile, DiagDirection side) {
+		static constexpr std::pair<int, int> offset[] = {{0, 8}, {8, 15}, {15, 8}, {8, 0}};
+		auto [x, y] = offset[to_underlying(side)];
+		return GetSlopePixelZ(TileX(tile) * TILE_SIZE + x, TileY(tile) * TILE_SIZE + y, true);
+	};
+
+	Way way;
+	std::vector<WayPiece> pieces;
+	for (size_t i = 0; i < nodes.size(); i++) {
+		TileIndex tile = KeyTile(nodes[i]);
+		Trackdir td = KeyTrackdir(nodes[i]);
+		const RailTypeInfo *rti = GetRailTypeInfo(GetRailType(tile));
+		way.tiles.push_back(tile);
+		way.railtypes.Set(GetRailType(tile));
+
+		WayPiece piece{TrackdirToDirection(td), 0, rti->max_speed, rti->curve_speed, 0};
+		if (!IsTileType(tile, TileType::TunnelBridge)) {
+			int rise = height_at(tile, TrackdirToExitdir(td)) - height_at(tile, TrackdirToExitdir(ReverseTrackdir(td)));
+			if (abs(rise) > 2) piece.climb = rise > 0 ? 1 : -1;
+		} else if (IsBridge(tile)) {
+			uint16_t bridge = GetBridgeSpec(GetBridgeType(tile))->speed;
+			piece.max_speed = piece.max_speed == 0 ? bridge : std::min(piece.max_speed, bridge);
+		}
+		if (i + 1 < nodes.size() && IsTileType(tile, TileType::TunnelBridge) && IsTileType(KeyTile(nodes[i + 1]), TileType::TunnelBridge)) {
+			piece.inside = GetTunnelBridgeLength(tile, KeyTile(nodes[i + 1]));
+		}
+		pieces.push_back(piece);
+	}
+	way.steps = MakeRouteSteps(pieces);
 
 	const Stop &stop = this->stops[to];
 	way.length = stop.length;
@@ -991,7 +997,7 @@ void TrainPlanner::Data::ChooseRoutes()
 		auto [from, to] = key;
 		auto back = this->ways.find({to, from});
 		if (back == this->ways.end()) continue; // There is no way back.
-		if (!this->HasRoom(from, to)) {
+		if (this->line_railtype == INVALID_RAILTYPE && !this->HasRoom(from, to)) {
 			this->full = true;
 			continue;
 		}
@@ -1169,15 +1175,16 @@ std::optional<TrainPlan> TrainPlanner::Data::Evaluate(size_t index, const Engine
 	if (!from.towns.empty()) plan.from.town = from.towns.front();
 	if (!to.towns.empty()) plan.to.town = to.towns.front();
 	plan.depot = route.depot;
-	plan.railtype = GetRailType(from.anchors.front());
+	plan.railtype = this->line_railtype != INVALID_RAILTYPE ? this->line_railtype : GetRailType(from.anchors.front());
 	plan.engine = engine->index;
 	plan.wagon = wagon->index;
 	plan.wagons = static_cast<uint8_t>(wagons);
 	plan.train_price = engine->GetCost() + wagon_price * static_cast<int64_t>(wagons);
-	Money building = from.cost + to.cost + route.depot.cost;
+	Money building = from.cost + to.cost + route.depot.cost + this->line_cost;
 	plan.price = plan.train_price + building;
 	int life = std::max(1, engine->info.lifelength.base() + _settings_game.vehicle.extend_vehicle_life);
-	plan.profit = yearly - engine->GetRunningCost() - wagon->GetRunningCost() * static_cast<int64_t>(wagons) - plan.train_price / life - building / YEARS_FOR_BUILDINGS;
+	plan.yearly = yearly - engine->GetRunningCost() - wagon->GetRunningCost() * static_cast<int64_t>(wagons);
+	plan.profit = plan.yearly - plan.train_price / life - building / YEARS_FOR_BUILDINGS;
 	plan.amount = from.free[route.cargo] + (route.both_ways ? to.free[route.cargo] : 0);
 	plan.distance = route.distance;
 	plan.ticks = *ticks_there;
@@ -1189,12 +1196,12 @@ std::optional<TrainPlan> TrainPlanner::Data::Evaluate(size_t index, const Engine
 void TrainPlanner::Data::Examine(size_t index)
 {
 	Route &route = this->routes[index];
-	route.depot = this->FindDepot(route.from, route.to);
+	if (this->line_railtype == INVALID_RAILTYPE) route.depot = this->FindDepot(route.from, route.to);
 	if (route.depot.tile == INVALID_TILE) return;
 
 	const Way &there = this->ways.at({route.from, route.to}), &back = this->ways.at({route.to, route.from});
 	RailTypes railtypes = there.railtypes | back.railtypes;
-	railtypes.Set(GetRailType(route.depot.IsNew() ? route.depot.track : route.depot.tile));
+	if (this->line_railtype == INVALID_RAILTYPE) railtypes.Set(GetRailType(route.depot.IsNew() ? route.depot.track : route.depot.tile));
 	uint max_length = std::min<uint>({there.length, back.length, _settings_game.vehicle.max_train_length}) * TILE_SIZE;
 
 	std::vector<const Engine *> engines, wagons;
@@ -1251,6 +1258,22 @@ void TrainPlanner::Data::Examine(size_t index)
 	}
 }
 
+/** How good a plan is in the eyes of the player, compared with others for the same route. */
+static int64_t GetStyleValue(const TrainPlan &plan, PlanStyle style)
+{
+	switch (style) {
+		case PlanStyle::Cheapest: return -static_cast<int64_t>(plan.price);
+		case PlanStyle::Fastest: return -static_cast<int64_t>(plan.ticks);
+		default: return plan.profit;
+	}
+}
+
+/** Whether one plan is better than another for the same route. */
+static bool IsBetter(const TrainPlan &a, const TrainPlan &b, PlanStyle style)
+{
+	return std::pair(GetStyleValue(a, style), static_cast<int64_t>(a.profit)) > std::pair(GetStyleValue(b, style), static_cast<int64_t>(b.profit));
+}
+
 TrainPlanner::TrainPlanner() : data(std::make_unique<Data>()) {}
 TrainPlanner::~TrainPlanner() = default;
 
@@ -1272,6 +1295,61 @@ void TrainPlanner::Start(PlanStyle style, TileIndex track)
 		return;
 	}
 	this->data->phase = Data::Phase::Scan;
+}
+
+/**
+ * Find trains for a line that is not built yet, one for each cargo. This is done at once.
+ * @param line The line.
+ * @param style What the player wants.
+ * @return Whether there is any train for it, which may also make a loss.
+ */
+bool TrainPlanner::PlanLine(const PlannedLine &line, PlanStyle style)
+{
+	this->data = std::make_unique<Data>();
+	this->plans.clear();
+	this->problem = STR_NULL;
+	this->style = style;
+	Data &d = *this->data;
+	d.company = _local_company;
+	d.line_railtype = line.railtype;
+	d.line_cost = line.cost;
+	if (!Company::IsValidID(_local_company)) {
+		this->problem = STR_TRAIN_PLANNER_NO_COMPANY;
+		return false;
+	}
+
+	for (const PlannedStop *planned : {&line.from, &line.to}) {
+		Data::Stop stop;
+		static_cast<PlannedStop &>(stop) = *planned;
+		stop.may_wait = true; // Nobody else uses the line.
+		d.FillStop(stop);
+		d.stops.push_back(std::move(stop));
+	}
+	auto add_way = [&](size_t from, size_t to, const std::vector<RouteStep> &steps) {
+		d.ways[{from, to}] = {steps, line.tiles, RailTypes{line.railtype}, d.stops[to].length};
+	};
+	add_way(0, 1, line.there);
+	add_way(1, 0, line.back);
+	d.ChooseRoutes();
+	std::erase_if(d.routes, [&](const Data::Route &r) { return !line.cargoes.Test(r.cargo) || (r.from != 0 && !r.both_ways); });
+	d.options.assign(d.routes.size(), {});
+
+	for (size_t i = 0; i < d.routes.size(); i++) {
+		d.routes[i].depot = line.depot;
+		d.Examine(i);
+		if (d.options[i].empty()) continue;
+		/* The player chose the places, so show a loss as well if there is nothing better. A fast or cheap train is
+		 * preferred only among the sensible ones: the line is too expensive for a single wagon. */
+		const TrainPlan *best = &*std::ranges::max_element(d.options[i], {}, &TrainPlan::profit);
+		Money enough = best->profit > 0 ? best->profit * LINE_PROFIT_PERCENT / 100 : best->profit;
+		for (const TrainPlan &plan : d.options[i]) {
+			if (plan.profit >= enough && IsBetter(plan, *best, style)) best = &plan;
+		}
+		this->plans.push_back(*best);
+	}
+	std::ranges::stable_sort(this->plans, std::greater{}, &TrainPlan::profit);
+	if (this->plans.empty()) this->problem = STR_TRAIN_PLANNER_NO_PROFIT;
+	return !this->plans.empty();
 }
 
 /** Whether everything has been examined. */
@@ -1393,22 +1471,6 @@ bool TrainPlanner::Step(std::chrono::microseconds time)
 		}
 	} while (d.phase != Data::Phase::Done && std::chrono::steady_clock::now() < end);
 	return d.phase == Data::Phase::Done;
-}
-
-/** How good a plan is in the eyes of the player, compared with others for the same route. */
-static int64_t GetStyleValue(const TrainPlan &plan, PlanStyle style)
-{
-	switch (style) {
-		case PlanStyle::Cheapest: return -static_cast<int64_t>(plan.price);
-		case PlanStyle::Fastest: return -static_cast<int64_t>(plan.ticks);
-		default: return plan.profit;
-	}
-}
-
-/** Whether one plan is better than another for the same route. */
-static bool IsBetter(const TrainPlan &a, const TrainPlan &b, PlanStyle style)
-{
-	return std::pair(GetStyleValue(a, style), static_cast<int64_t>(a.profit)) > std::pair(GetStyleValue(b, style), static_cast<int64_t>(b.profit));
 }
 
 /** Choose the best train for each route, and sort the result. */

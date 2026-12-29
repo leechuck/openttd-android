@@ -13,6 +13,8 @@
 #include "gui.h"
 #include "textbuf_gui.h"
 #include "command_func.h"
+#include "train_route_gui.h"
+#include "trouble_gui.h"
 #include "vehicle_gui.h"
 #include "train_planner_build.h"
 #include "vehicle_gui_base.h"
@@ -31,6 +33,7 @@
 #include "dropdown_type.h"
 #include "dropdown_func.h"
 #include "timetable.h"
+#include "touch_func.h"
 #include "articulated_vehicles.h"
 #include "core/geometry_func.hpp"
 #include "core/container_func.hpp"
@@ -2907,6 +2910,12 @@ static constexpr std::initializer_list<NWidgetPart> _nested_vehicle_view_widgets
 		NWidget(WWT_PUSHIMGBTN, Colours::Grey, WID_VV_ORDER_LOCATION), SetAspect(WidgetDimensions::ASPECT_LOCATION), SetSpriteTip(SPR_GOTO_LOCATION, STR_VEHICLE_VIEW_ORDER_LOCATION_TOOLTIP),
 		NWidget(WWT_RESIZEBOX, Colours::Grey),
 	EndContainer(),
+	NWidget(NWID_SELECTION, Colours::Invalid, WID_VV_TROUBLE_SEL),
+		NWidget(NWID_HORIZONTAL),
+			NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_VV_ROUTE), SetResize(1, 0), SetFill(1, 0), SetStringTip(STR_ROUTE_BUTTON, STR_ROUTE_BUTTON_TOOLTIP),
+			NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_VV_TROUBLE), SetResize(1, 0), SetFill(1, 0), SetStringTip(STR_TROUBLE_BUTTON, STR_TROUBLE_BUTTON_TOOLTIP),
+		EndContainer(),
+	EndContainer(),
 };
 
 /* Just to make sure, nobody has changed the vehicle type constants, as we are
@@ -3086,6 +3095,7 @@ public:
 
 			default: NOT_REACHED();
 		}
+		this->GetWidget<NWidgetStacked>(WID_VV_TROUBLE_SEL)->SetDisplayedPlane(v->type == VehicleType::Train && v->owner == _local_company ? 0 : SZSP_NONE);
 		this->FinishInitNested(window_number);
 		this->owner = v->owner;
 		this->GetWidget<NWidgetViewport>(WID_VV_VIEWPORT)->InitializeViewport(this, static_cast<VehicleID>(this->window_number), ScaleZoomGUI(_vehicle_view_zoom_levels[v->type]));
@@ -3334,6 +3344,20 @@ public:
 			case WID_VV_GOTO_DEPOT: // goto hangar
 				Command<Commands::SendVehicleToDepot>::Post(GetCmdSendToDepotMsg(v), v->index, _ctrl_pressed ? DepotCommandFlag::Service : DepotCommandFlags{}, {});
 				break;
+			case WID_VV_ROUTE: // stops on the map
+			case WID_VV_TROUBLE: { // what is wrong?
+				const VehicleID train = v->index;
+				/* On a phone there is no room for this window, the card and the map. */
+				const bool close = UsePhoneInterface();
+				if (close) this->Close();
+				if (widget == WID_VV_ROUTE) {
+					ShowRouteWindow(train);
+				} else {
+					ShowTroubleWindow(train);
+				}
+				if (close) return;
+				break;
+			}
 			case WID_VV_REFIT: // refit
 				ShowVehicleRefitWindow(v, INVALID_VEH_ORDER_ID, this);
 				break;

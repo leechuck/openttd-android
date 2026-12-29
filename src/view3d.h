@@ -96,7 +96,7 @@ static constexpr uint CHUNK3D_SIZE = 16; ///< Tiles along the side of a piece of
 
 /** Name to be shown on the map. */
 struct Label3D {
-	enum class Type : uint8_t { Town, Station, Waypoint, Sign };
+	enum class Type : uint8_t { Town, Station, Waypoint, Sign, TrainTrouble, StationTrouble };
 
 	Type type;
 	uint32_t id;
@@ -159,5 +159,6 @@ extern std::vector<CapturedSprite> *_sprite_capture;
 enum class TileMark3D : uint8_t { None, White, Blue, Red, Point, Rail, RailRed };
 TileMark3D GetTileMark3D(TileIndex tile, HighLightStyle &rail);
 bool HasTileMarks3D(bool &everywhere);
+std::span<const TileIndex> GetPlannedPins();
 
 #endif /* VIEW3D_H */

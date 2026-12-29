@@ -19,7 +19,9 @@
 #include "toolbar_gui.h"
 #include "touch_draw.h"
 #include "touch_func.h"
+#include "route_planner_gui.h"
 #include "train_planner_gui.h"
+#include "train_route_gui.h"
 #include "vehicle_gui.h"
 #include "view3d.h"
 #include "viewport_func.h"
@@ -61,6 +63,7 @@ struct SheetItem {
 /* Most used first. What is not here directly is in the complete menus on the second sheet, see the test "TouchMenus". */
 
 static const SheetItem _sheet_build[] = {
+	{TouchIcon::Map, STR_DOCK_NEW_ROUTE, WID_TN_RAILS, []() { ShowRoutePlanner(); }},
 	{TouchIcon::Tracks, STR_DOCK_RAILWAY, WID_TN_RAILS, []() { SelectToolbarMenu(WID_TN_RAILS, _last_built_railtype); }},
 	{TouchIcon::Road, STR_DOCK_ROAD, WID_TN_ROADS, []() { SelectToolbarMenu(WID_TN_ROADS, _last_built_roadtype); }},
 	{TouchIcon::Plane, STR_DOCK_AIRPORT, WID_TN_AIR, []() { SelectToolbarMenu(WID_TN_AIR, 0); }},
@@ -98,6 +101,8 @@ static void ShowOwnVehicles()
 
 static const SheetItem _sheet_vehicles[] = {
 	{TouchIcon::Build, STR_DOCK_NEW_TRAIN, WID_TN_RAILS, []() { ShowTrainPlanner(); }},
+	{TouchIcon::Map, STR_DOCK_NEW_ROUTE, WID_TN_RAILS, []() { ShowRoutePlanner(); }},
+	{TouchIcon::Flag, STR_DOCK_ROUTES, WID_TN_TRAINS, []() { ShowRouteList(); }},
 	{TouchIcon::Train, STR_DOCK_TRAINS, WID_TN_TRAINS, &ShowOwnVehicles<VehicleType::Train>},
 	{TouchIcon::Bus, STR_DOCK_ROAD_VEHICLES, WID_TN_ROADVEHS, &ShowOwnVehicles<VehicleType::Road>},
 	{TouchIcon::Ship, STR_DOCK_SHIPS, WID_TN_SHIPS, &ShowOwnVehicles<VehicleType::Ship>},

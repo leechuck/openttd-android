@@ -1040,15 +1040,21 @@ const Waypoint *_viewport_highlight_waypoint_rect; ///< Currently selected waypo
 const Town *_viewport_highlight_town; ///< Currently selected town for coverage area highlight
 
 static std::map<TileIndex, bool> _planned_tiles; ///< The way of a suggested train, and with \c true what will be built.
+static std::map<TileIndex, Track> _planned_tracks; ///< Track that will be built, for some of #_planned_tiles.
+static std::vector<TileIndex> _planned_pins; ///< Where the player wants the new track to go through.
 
 /**
  * Show the way of a suggested train on the map.
  * @param tiles The tiles, with whether something will be built there; empty to show nothing.
+ * @param tracks New track, to be shown as a line in the 3D view. These have to be part of \a tiles as well.
+ * @param pins Where the player wants the new track to go through.
  */
-void SetViewportPlannedTiles(std::map<TileIndex, bool> &&tiles)
+void SetViewportPlannedTiles(std::map<TileIndex, bool> &&tiles, std::map<TileIndex, Track> &&tracks, std::vector<TileIndex> &&pins)
 {
 	for (const auto &[tile, build] : _planned_tiles) MarkTileDirtyByTile(tile);
 	_planned_tiles = std::move(tiles);
+	_planned_tracks = std::move(tracks);
+	_planned_pins = std::move(pins);
 	for (const auto &[tile, build] : _planned_tiles) MarkTileDirtyByTile(tile);
 }
 
@@ -1232,6 +1238,12 @@ draw_inner:
 	}
 }
 
+/** Get where the player wants the new track to go through. */
+std::span<const TileIndex> GetPlannedPins()
+{
+	return _planned_pins;
+}
+
 /**
  * Whether any tiles are marked.
  * @param[out] everywhere Whether they can be all over the map, instead of only where the player is building.
@@ -1283,6 +1295,12 @@ TileMark3D GetTileMark3D(TileIndex tile, HighLightStyle &rail)
 				IsInsideBS(y, _thd.pos.y + _thd.offs.y, _thd.size.y + _thd.outersize.y)) {
 			return TileMark3D::Blue;
 		}
+	}
+
+	if (auto it = _planned_tracks.find(tile); it != _planned_tracks.end()) {
+		static constexpr TrackIndexArray<HighLightStyle> styles{HT_DIR_X, HT_DIR_Y, HT_DIR_HU, HT_DIR_HL, HT_DIR_VL, HT_DIR_VR};
+		rail = styles[it->second];
+		return TileMark3D::Rail;
 	}
 
 	switch (type) {

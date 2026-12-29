@@ -18,6 +18,7 @@ enum class TouchTarget : uint8_t {
 	PointTool, ///< A map with a tool that places one thing: sliding aims, lifting the finger places.
 	List,      ///< Something with a scrollbar: dragging scrolls it.
 	Grab,      ///< Something that follows the finger right away, like a scrollbar or a slider.
+	Handle,    ///< Something on the map that can be moved: dragging moves it.
 	Window,    ///< Any other part of a window: dragging moves the window.
 };
 
@@ -50,6 +51,12 @@ public:
 	virtual void StartAiming(float x, float y) = 0;
 	/** The finger starts to move the highlight of a tool. */
 	virtual void BeginAim() {}
+	/** Start moving what is on the map at this position. */
+	virtual void GrabHandle([[maybe_unused]] float x, [[maybe_unused]] float y) {}
+	/** Move it to this position. */
+	virtual void MoveHandle([[maybe_unused]] float x, [[maybe_unused]] float y) {}
+	/** Stop moving it: leave it there, or put it back. */
+	virtual void DropHandle([[maybe_unused]] bool keep) {}
 	/** Start scrolling the map at this position. */
 	virtual void BeginPan(float x, float y) = 0;
 	/** Scroll the map; it follows the finger(s). */
@@ -113,6 +120,7 @@ private:
 		Holding,    ///< Long press.
 		Aiming,     ///< Moving the highlight of a tool.
 		Pressing,   ///< Dragging with the left button pressed.
+		Moving,     ///< Moving something on the map.
 		Panning,    ///< Scrolling the map with one finger.
 		Scrolling,  ///< Scrolling a list.
 		TwoFingers, ///< Scrolling and zooming the map.

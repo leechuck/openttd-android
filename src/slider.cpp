@@ -13,6 +13,8 @@
 #include "slider_func.h"
 #include "strings_func.h"
 #include "window_gui.h"
+#include "touch_draw.h"
+#include "touch_func.h"
 #include "zoom_func.h"
 
 #include "safeguards.h"
@@ -78,6 +80,12 @@ void DrawSliderWidget(Rect r, Colours wedge_colour, Colours handle_colour, TextC
 	value -= min_value;
 	if (_current_text_dir == TD_RTL) value = max_value - value;
 	x = r.left + (value * (r.right - r.left - sw) / max_value);
+	if (_touch.ui) {
+		/* Something a finger can find. */
+		int middle = x + sw / 2, half = TouchDp(5);
+		DrawTouchPanel({std::max(r.left, middle - half), r.top, std::min(r.right, middle + half), r.bottom}, half, TouchTheme::ACCENT);
+		return;
+	}
 	DrawFrameRect(x, r.top, x + sw, r.bottom, handle_colour, {});
 }
 

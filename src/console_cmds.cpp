@@ -33,7 +33,11 @@
 #include "window_func.h"
 #include "timer/timer.h"
 #include "company_func.h"
+#include "core/backup_type.hpp"
+#include "route_planner.h"
 #include "train_planner_build.h"
+#include "train_route.h"
+#include "trouble.h"
 #include "gamelog.h"
 #include "ai/ai.hpp"
 #include "ai/ai_config.hpp"
@@ -348,8 +352,9 @@ static bool ConZoomToLevel(std::span<std::string_view> argv)
 				} else {
 					Window *w = GetMainWindow();
 					Viewport &vp = *w->viewport;
-					while (vp.zoom > zoom_lvl) DoZoomInOutWindow(ZOOM_IN, w);
-					while (vp.zoom < zoom_lvl) DoZoomInOutWindow(ZOOM_OUT, w);
+					/* In the 3D view the zoom level never changes, only the distance of the camera, so stop at its limit. */
+					while (vp.zoom > zoom_lvl && DoZoomInOutWindow(ZOOM_IN, w)) {}
+					while (vp.zoom < zoom_lvl && DoZoomInOutWindow(ZOOM_OUT, w)) {}
 				}
 				return true;
 			}
@@ -1506,8 +1511,132 @@ static bool ConPlanTrains(std::span<std::string_view> argv)
 		return true;
 	}
 	auto get = [&argv](size_t i) { return argv.size() > i ? ParseInteger(argv[i]) : std::nullopt; };
+	/* A script may run this in the middle of a tick, when it is nobody's turn. */
+	AutoRestoreBackup current_company(_current_company, _local_company);
+	const CompanyID old_company = _local_company;
 	if (auto company = get(3); company.has_value() && !_networking && Company::IsValidID(static_cast<CompanyID>(*company))) SetLocalCompany(static_cast<CompanyID>(*company));
 	ConsolePlanTrains(static_cast<PlanStyle>(std::min<uint32_t>(get(1).value_or(0), to_underlying(PlanStyle::End) - 1)), get(2));
+	if (_local_company != old_company) SetLocalCompany(old_company);
+	return true;
+}
+
+/** Search for a new railway line. @copydoc IConsoleCmdProc */
+static bool ConFindRoute(std::span<std::string_view> argv)
+{
+	if (argv.size() != 6) {
+		IConsolePrint(CC_HELP, "Search for a new railway line, without building it. Usage: 'find_route <tile> <tile> <short> <fast> <cheap>'.");
+		IConsolePrint(CC_HELP, "The last three say how important it is that the line is short, fast or cheap, from 0 to 100.");
+		return true;
+	}
+	std::array<uint32_t, 5> values;
+	for (size_t i = 0; i < values.size(); i++) {
+		auto value = ParseInteger(argv[i + 1]);
+		if (!value.has_value()) return false;
+		values[i] = *value;
+	}
+	if (_game_mode != GameMode::Normal || values[0] >= Map::Size() || values[1] >= Map::Size()) {
+		IConsolePrint(CC_ERROR, "This needs a game, and tiles on its map.");
+		return true;
+	}
+	auto weight = [&values](size_t i) { return static_cast<uint8_t>(std::min(values[i], 100U)); };
+	ConsoleFindRoute(TileIndex{values[0]}, TileIndex{values[1]}, {weight(2), weight(3), weight(4)});
+	return true;
+}
+
+/** Build new railway lines. @copydoc IConsoleCmdProc */
+static bool ConFailRoute(std::span<std::string_view> argv)
+{
+	if (argv.size() != 2) {
+		IConsolePrint(CC_HELP, "Let the next new route fail while it is being built, for testing. Usage: 'fail_route <steps>'.");
+		IConsolePrint(CC_HELP, "'fail_route status' tells how it is going, and 'fail_route remove' removes what was built.");
+		return true;
+	}
+	if (argv[1] == "status") {
+		ConsoleRouteStatus();
+		return true;
+	}
+	if (argv[1] == "remove") {
+		RemoveFailedLine();
+		return true;
+	}
+	auto steps = ParseInteger(argv[1]);
+	if (!steps.has_value()) return false;
+	ConsoleFailRoute(*steps);
+	return true;
+}
+
+/**
+ * Build lines and buy trains for them.
+ * @copydoc IConsoleCmdProc
+ */
+static bool ConBuildRoutes(std::span<std::string_view> argv)
+{
+	if (argv.size() < 2 || argv.size() > 4) {
+		IConsolePrint(CC_HELP, "Build railway lines between industries or towns, with trains. Usage: 'build_routes <number> [<company>] [towns]'.");
+		IConsolePrint(CC_HELP, "Changing the company is only possible in single player. Use 'plan_trains' to see how the trains are doing.");
+		return true;
+	}
+	auto count = ParseInteger(argv[1]);
+	if (!count.has_value()) return false;
+	/* A script may run this in the middle of a tick, when it is nobody's turn. */
+	AutoRestoreBackup current_company(_current_company, _local_company);
+	const CompanyID old_company = _local_company;
+	if (argv.size() > 2 && !_networking) {
+		auto company = ParseInteger(argv[2]);
+		if (company.has_value() && Company::IsValidID(static_cast<CompanyID>(*company))) SetLocalCompany(static_cast<CompanyID>(*company));
+	}
+	if (!Company::IsValidID(_local_company)) {
+		IConsolePrint(CC_ERROR, "This needs a company.");
+		return true;
+	}
+	ConsoleBuildRoutes(*count, argv.size() > 3 && argv[3] == "towns");
+	if (_local_company != old_company) SetLocalCompany(old_company);
+	return true;
+}
+
+/** Show what is wrong with trains and stations. @copydoc IConsoleCmdProc */
+static bool ConWhatIsWrong(std::span<std::string_view> argv)
+{
+	if (argv.empty() || argv.size() > 3) {
+		IConsolePrint(CC_HELP, "Show what is wrong with trains and stations. Usage: 'what_is_wrong [<company> [help|play]]'.");
+		IConsolePrint(CC_HELP, "With 'help' it also does what may help, and with 'play' you go on as that company. Changing the company is only possible in single player.");
+		return true;
+	}
+	/* For testing what the player sees of games that were made by a script. */
+	if (argv.size() > 2 && argv[2] == "play") {
+		auto company = ParseInteger(argv[1]);
+		if (!_networking && company.has_value() && Company::IsValidID(static_cast<CompanyID>(*company))) SetLocalCompany(static_cast<CompanyID>(*company));
+		return true;
+	}
+	/* A script may run this in the middle of a tick, when it is nobody's turn. */
+	AutoRestoreBackup current_company(_current_company, _local_company);
+	const CompanyID old_company = _local_company;
+	if (argv.size() > 1 && !_networking) {
+		auto company = ParseInteger(argv[1]);
+		if (company.has_value() && Company::IsValidID(static_cast<CompanyID>(*company))) SetLocalCompany(static_cast<CompanyID>(*company));
+	}
+	ConsoleWhatIsWrong(_local_company, argv.size() > 2 && argv[2] == "help");
+	if (_local_company != old_company) SetLocalCompany(old_company);
+	return true;
+}
+
+/** Show the routes of trains, and change them. @copydoc IConsoleCmdProc */
+static bool ConTrainRoutes(std::span<std::string_view> argv)
+{
+	if (argv.empty() || argv.size() > 3) {
+		IConsolePrint(CC_HELP, "Show the routes of trains. Usage: 'train_routes [<company> [direct|stopping|service|no_service|skip]]'.");
+		IConsolePrint(CC_HELP, "The last part changes each route. Changing the company is only possible in single player.");
+		return true;
+	}
+	/* A script may run this in the middle of a tick, when it is nobody's turn. */
+	AutoRestoreBackup current_company(_current_company, _local_company);
+	const CompanyID old_company = _local_company;
+	if (argv.size() > 1 && !_networking) {
+		auto company = ParseInteger(argv[1]);
+		if (company.has_value() && Company::IsValidID(static_cast<CompanyID>(*company))) SetLocalCompany(static_cast<CompanyID>(*company));
+	}
+	ConsoleRoutes(_local_company, argv.size() > 2 ? argv[2] : std::string_view{});
+	if (_local_company != old_company) SetLocalCompany(old_company);
 	return true;
 }
 
@@ -3039,6 +3168,11 @@ void IConsoleStdLibRegister()
 	IConsole::CmdRegister("reload_ai",               ConReloadAI);
 	IConsole::CmdRegister("rescan_ai",               ConRescanAI);
 	IConsole::CmdRegister("plan_trains",             ConPlanTrains);
+	IConsole::CmdRegister("build_routes",            ConBuildRoutes);
+	IConsole::CmdRegister("fail_route",              ConFailRoute);
+	IConsole::CmdRegister("train_routes",            ConTrainRoutes);
+	IConsole::CmdRegister("what_is_wrong",           ConWhatIsWrong);
+	IConsole::CmdRegister("find_route",              ConFindRoute);
 	IConsole::CmdRegister("start_ai",                ConStartAI);
 	IConsole::CmdRegister("stop_ai",                 ConStopAI);
 

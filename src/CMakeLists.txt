@@ -412,6 +412,12 @@ add_files(
     roadveh_cmd.cpp
     roadveh_cmd.h
     roadveh_gui.cpp
+    route_planner.cpp
+    route_planner.h
+    route_planner_gui.cpp
+    route_planner_gui.h
+    route_search.cpp
+    route_search.h
     safeguards.h
     screensaver.cpp
     screensaver.h
@@ -572,6 +578,7 @@ add_files(
     townname_func.h
     townname_type.h
     track_func.h
+    track_map.h
     track_type.h
     train.h
     train_cmd.cpp
@@ -584,6 +591,16 @@ add_files(
     train_planner_build.h
     train_planner_gui.cpp
     train_planner_gui.h
+    train_route.cpp
+    train_route.h
+    train_route_gui.cpp
+    train_route_gui.h
+    trouble.cpp
+    trouble.h
+    trouble_chain.cpp
+    trouble_chain.h
+    trouble_gui.cpp
+    trouble_gui.h
     train_gui.cpp
     transparency.h
     transparency_gui.cpp

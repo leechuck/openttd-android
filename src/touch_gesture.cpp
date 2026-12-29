@@ -28,6 +28,10 @@ void TouchGestures::Abort()
 			this->host.EndLongPress();
 			break;
 
+		case State::Moving:
+			this->host.DropHandle(false);
+			break;
+
 		default:
 			break;
 	}
@@ -142,6 +146,12 @@ void TouchGestures::Move(int64_t id, float x, float y, uint32_t now)
 					this->host.BeginPan(this->start_x, this->start_y);
 					break;
 
+				case TouchTarget::Handle:
+					this->state = State::Moving;
+					this->host.GrabHandle(this->start_x, this->start_y);
+					this->host.MoveHandle(x, y);
+					break;
+
 				case TouchTarget::DrawTool:
 					this->state = State::Pressing;
 					this->host.Press(this->start_x, this->start_y);
@@ -186,6 +196,10 @@ void TouchGestures::Move(int64_t id, float x, float y, uint32_t now)
 
 		case State::Pressing:
 			this->host.Drag(x, y);
+			break;
+
+		case State::Moving:
+			this->host.MoveHandle(x, y);
 			break;
 
 		case State::Panning:
@@ -288,6 +302,7 @@ void TouchGestures::Up(int64_t id, uint32_t now)
 		case State::Holding: this->host.EndLongPress(); break;
 		case State::Aiming: this->host.Tap(finger.x, finger.y); break;
 		case State::Pressing: this->host.Release(); break;
+		case State::Moving: this->host.DropHandle(true); break;
 		case State::Panning: this->StartFling(false, now); break;
 		case State::Scrolling: this->StartFling(true, now); break;
 		default: break;

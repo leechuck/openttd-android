@@ -8,6 +8,7 @@
 /** @file map.cpp Base functions related to the map and distances on them. */
 
 #include "stdafx.h"
+#include "trouble.h"
 #include "view3d.h"
 #include "debug.h"
 #include "water_map.h"
@@ -59,6 +60,7 @@
 
 	AllocateWaterRegions();
 	View3DReset();
+	ResetTroubles();
 }
 
 /* static */ void Map::CountLandTiles()

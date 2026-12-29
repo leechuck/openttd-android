@@ -232,6 +232,7 @@ enum class WindowFlag : uint8_t {
 	WhiteBorder,      ///< Window white border counter bit mask.
 	Highlighted,      ///< Window has a widget that has a highlight.
 	Centred,          ///< Window is centered and shall stay centered after ReInit.
+	MapHandle,        ///< A finger moves something of this window on the map.
 };
 
 /** Bitset of \c WindowFlag elements. */
@@ -811,6 +812,27 @@ public:
 	 * @return True for a tool to place a single thing.
 	 */
 	virtual bool IsPointPlacement() const;
+
+	/**
+	 * Whether the selected tool of this window only chooses something that is on the map already.
+	 * With a finger the map can then be moved as usual, and a tap chooses.
+	 * @return True for a tool to choose something.
+	 */
+	virtual bool IsMapPicker() const { return false; }
+
+	/**
+	 * Whether this window shows something on the map that a finger can move.
+	 * @param tile The touched tile.
+	 */
+	virtual bool IsMapHandle([[maybe_unused]] TileIndex tile) const { return false; }
+	/** What #IsMapHandle told about was tapped. */
+	virtual void OnMapHandleTap([[maybe_unused]] TileIndex tile) {}
+	/** A finger begins to move what #IsMapHandle told about. */
+	virtual void OnMapHandleGrab([[maybe_unused]] TileIndex tile) {}
+	/** The finger is at another tile now. */
+	virtual void OnMapHandleMove([[maybe_unused]] TileIndex tile) {}
+	/** The finger was lifted; without \a keep everything has to be as before. */
+	virtual void OnMapHandleDrop([[maybe_unused]] bool keep) {}
 
 	/**
 	 * Whether the current tool builds something directly in #OnPlaceObject, without drawing an area first.

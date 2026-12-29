@@ -11,6 +11,7 @@ add_test_files(
     mock_spritecache.cpp
     mock_spritecache.h
     rail_design.cpp
+    route_search.cpp
     string_builder.cpp
     string_consumer.cpp
     string_inplace.cpp
@@ -23,6 +24,7 @@ add_test_files(
     touch_gesture.cpp
     touch_menus.cpp
     train_estimate.cpp
+    trouble_chain.cpp
     view3d.cpp
     utf8.cpp
 )

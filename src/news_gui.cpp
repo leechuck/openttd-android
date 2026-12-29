@@ -11,6 +11,7 @@
 #include "gui.h"
 #include "viewport_func.h"
 #include "strings_func.h"
+#include "touch_func.h"
 #include "window_func.h"
 #include "vehicle_base.h"
 #include "vehicle_func.h"
@@ -751,6 +752,9 @@ static bool ReadyForNextTickerItem()
  */
 static bool ReadyForNextNewsItem()
 {
+	/* On a phone the newspaper would cover the card or the tips the player is reading; the messages stay in the list. */
+	if (UsePhoneInterface() && (FindWindowByClass(WindowClass::TrainPlanner) != nullptr || FindWindowByClass(WindowClass::Trouble) != nullptr || FindWindowByClass(WindowClass::Advisor) != nullptr)) return false;
+
 	if (_forced_news == std::end(_news) && _current_news == std::end(_news)) return true;
 
 	/* neither newsticker nor newspaper are running */

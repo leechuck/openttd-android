@@ -19,6 +19,7 @@
 #include "station_base.h"
 #include "station_func.h"
 #include "town.h"
+#include "trouble_gui.h"
 #include "vehicle_base.h"
 #include "vehicle_func.h"
 #include "viewport_func.h"
@@ -387,6 +388,8 @@ bool View3DClickLabel(int x, int y)
 			case Label3D::Type::Station: if (Station::IsValidID(label.id)) ShowStationViewWindow(static_cast<StationID>(label.id)); break;
 			case Label3D::Type::Waypoint: if (Waypoint::IsValidID(label.id)) ShowWaypointWindow(Waypoint::Get(label.id)); break;
 			case Label3D::Type::Sign: if (Sign::IsValidID(label.id)) HandleClickOnSign(Sign::Get(label.id)); break;
+			case Label3D::Type::TrainTrouble: ShowTroubleWindow(static_cast<VehicleID>(label.id)); break;
+			case Label3D::Type::StationTrouble: ShowTroubleWindow(static_cast<StationID>(label.id)); break;
 		}
 		return true;
 	}

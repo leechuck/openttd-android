@@ -16,6 +16,7 @@
 #include "viewport_type.h"
 #include "window_type.h"
 #include "tile_map.h"
+#include "track_type.h"
 #include "station_type.h"
 #include "vehicle_type.h"
 
@@ -133,6 +134,6 @@ inline void SetViewportCatchmentSpecializedStation(const Waypoint *st, bool sel)
 	SetViewportCatchmentWaypoint(st, sel);
 }
 
-void SetViewportPlannedTiles(std::map<TileIndex, bool> &&tiles);
+void SetViewportPlannedTiles(std::map<TileIndex, bool> &&tiles, std::map<TileIndex, Track> &&tracks = {}, std::vector<TileIndex> &&pins = {});
 
 #endif /* VIEWPORT_FUNC_H */

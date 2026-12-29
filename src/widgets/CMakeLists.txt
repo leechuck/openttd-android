@@ -44,6 +44,7 @@ add_files(
     rail_design_widget.h
     rail_widget.h
     road_widget.h
+    route_planner_widget.h
     screenshot_widget.h
     script_widget.h
     settings_widget.h
@@ -59,6 +60,7 @@ add_files(
     touch_widget.h
     town_widget.h
     train_planner_widget.h
+    trouble_widget.h
     transparency_widget.h
     tree_widget.h
     vehicle_widget.h

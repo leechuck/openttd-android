@@ -349,6 +349,12 @@ struct TrainPlannerWindow : Window {
 		return true;
 	}
 
+	/** @copydoc Window::IsMapPicker */
+	bool IsMapPicker() const override
+	{
+		return true;
+	}
+
 	void OnPlaceObject([[maybe_unused]] Point pt, TileIndex tile) override
 	{
 		ResetObjectToPlace();
@@ -451,6 +457,7 @@ static WindowDesc _train_planner_desc(
  */
 void ShowTrainPlanner(TileIndex track)
 {
-	CloseWindowById(WindowClass::TrainPlanner, 0);
+	CloseWindowByClass(WindowClass::Trouble);
+	CloseWindowByClass(WindowClass::TrainPlanner);
 	new TrainPlannerWindow(_train_planner_desc, track);
 }

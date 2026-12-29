@@ -89,6 +89,7 @@ enum class WindowClass : uint16_t {
 	/**
 	 * Suggestions what to improve; %Window numbers:
 	 *   - 0 = #AdvisorWidgets
+	 *   - 1 = #AdvisorWidgets, for the list of routes
 	 */
 	Advisor,
 
@@ -101,8 +102,16 @@ enum class WindowClass : uint16_t {
 	/**
 	 * Suggestions for new trains; %Window numbers:
 	 *   - 0 = #TrainPlannerWidgets
+	 *   - 1 = #RoutePlannerWidgets
 	 */
 	TrainPlanner,
+
+	/**
+	 * What is wrong with a train or station, and the stops of a train; %Window numbers:
+	 *   - 0 = #TroubleWidgets
+	 *   - 1 = #TrainRouteWidgets
+	 */
+	Trouble,
 
 	/**
 	 * Build toolbar; %Window numbers:

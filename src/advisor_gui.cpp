@@ -35,6 +35,10 @@
 #include "town.h"
 #include "train.h"
 #include "train_planner_gui.h"
+#include "train_route.h"
+#include "train_route_gui.h"
+#include "trouble.h"
+#include "trouble_gui.h"
 #include "vehicle_gui.h"
 #include "viewport_func.h"
 #include "window_func.h"
@@ -54,7 +58,7 @@ static constexpr size_t MAX_SAME_ADVICE = 4; ///< Never show more suggestions of
 struct ReportLine {
 	std::string text; ///< The text to show.
 	std::optional<int> bar = std::nullopt; ///< Percentage to show as a bar.
-	std::variant<std::monostate, StationID, VehicleID, IndustryID, TileIndex> target{}; ///< What to show when clicking the line.
+	std::variant<std::monostate, StationID, VehicleID, IndustryID, TileIndex, Trouble, TrainRoute> target{}; ///< What to show when clicking the line.
 	bool heading = false; ///< Whether something new starts here.
 
 	int top = 0; ///< Position within the report.
@@ -186,6 +190,7 @@ static Report GetStationReport(const Station *st)
 		cargoes++;
 		sum += ToPercentage(ge.rating);
 	}
+	if (Trouble trouble = FindTrouble(st->index); trouble.kind != TroubleKind::None) report.push_back({.text = GetTroubleText(trouble), .target = trouble, .heading = true});
 	if (cargoes > 0) {
 		int percentage = sum / cargoes;
 		report.push_back({.text = GetString(STR_STATION_REPORT_OVERALL, GetMark(percentage), percentage), .bar = percentage, .heading = true});
@@ -299,7 +304,19 @@ static void AddIndustryAdvice(Report &report)
 	}
 }
 
-/** Look for vehicles with problems. */
+/** Tell what is wrong with trains and stations. */
+static void AddTroubleAdvice(Report &report)
+{
+	/* The player asks for it now, and wants to know everything. */
+	UpdateTroubles(_local_company, true);
+	std::map<TroubleKind, size_t> count;
+	for (const Trouble &t : GetTroubles()) {
+		if (count[t.kind]++ >= MAX_SAME_ADVICE) continue;
+		report.push_back({.text = GetTroubleText(t), .target = t, .heading = true});
+	}
+}
+
+/** Look for vehicles with problems. Trains are examined more closely, see #AddTroubleAdvice. */
 static void AddVehicleAdvice(Report &report)
 {
 	size_t lost = 0, no_orders = 0, old = 0, losing = 0, unreliable = 0;
@@ -309,7 +326,7 @@ static void AddVehicleAdvice(Report &report)
 	};
 
 	for (const Vehicle *v : Vehicle::Iterate()) {
-		if (v->owner != _local_company || !v->IsPrimaryVehicle()) continue;
+		if (v->owner != _local_company || !v->IsPrimaryVehicle() || v->type == VehicleType::Train) continue;
 
 		if (v->vehicle_flags.Test(VehicleFlag::PathfinderLost)) {
 			add(lost, STR_ADVISOR_VEHICLE_LOST, v);
@@ -371,6 +388,7 @@ static Report GetAdvice()
 	Report report;
 	const Company *c = Company::GetIfValid(_local_company);
 	if (c != nullptr) {
+		AddTroubleAdvice(report);
 		AddVehicleAdvice(report);
 		AddStationAdvice(report);
 	}
@@ -392,6 +410,8 @@ struct ReportWindow : Window {
 	/** Prepare the window; to be called by the constructors. */
 	void Init(WindowNumber number)
 	{
+		/* On a phone the newspaper would cover this. */
+		if (UsePhoneInterface()) CloseWindowById(WindowClass::News, 0);
 		this->CreateNestedTree();
 		this->vscroll = this->GetScrollbar(WID_AD_SCROLLBAR);
 		this->FinishInitNested(number);
@@ -492,6 +512,15 @@ struct ReportWindow : Window {
 		} else if (const TileIndex *track = std::get_if<TileIndex>(&it->target); track != nullptr) {
 			ScrollMainWindowToTile(*track);
 			ShowTrainPlanner(*track);
+		} else if (const TrainRoute *route = std::get_if<TrainRoute>(&it->target); route != nullptr) {
+			auto train = std::ranges::find_if(route->trains, [](VehicleID id) { return Train::IsValidID(id); });
+			if (train != route->trains.end()) ShowRouteWindow(*train);
+		} else if (const Trouble *trouble = std::get_if<Trouble>(&it->target); trouble != nullptr) {
+			if (trouble->train != VehicleID::Invalid()) {
+				ShowTroubleWindow(trouble->train);
+			} else {
+				ShowTroubleWindow(trouble->station);
+			}
 		}
 	}
 };
@@ -512,6 +541,39 @@ struct AdvisorWindow : ReportWindow {
 		}
 		this->ReportWindow::OnClick(pt, widget, click_count);
 	}
+};
+
+/** List the routes of all trains of the player. */
+static Report GetRouteReport()
+{
+	Report report;
+	for (TrainRoute &route : GetTrainRoutes(_local_company)) {
+		std::string name{Station::Get(route.stations.front())->GetCachedName()};
+		if (route.stations.size() > 1) name += " - " + std::string{Station::Get(route.stations[route.stations.size() / 2])->GetCachedName()};
+		std::string text = GetString(STR_ROUTE_LIST_ITEM, name, route.stations.size(), route.trains.size(), route.profit);
+		report.push_back({.text = std::move(text), .target = std::move(route), .heading = true});
+	}
+	if (report.empty()) report.push_back({.text = GetString(STR_ROUTE_LIST_NOTHING), .heading = true});
+	return report;
+}
+
+/** Window with the routes of all trains. */
+struct RouteListWindow : ReportWindow {
+	RouteListWindow(WindowDesc &desc) : ReportWindow(desc)
+	{
+		this->Init(1);
+		this->SetReport(GetRouteReport());
+	}
+
+	std::string GetWidgetString(WidgetID widget, StringID stringid) const override
+	{
+		if (widget == WID_AD_CAPTION) return GetString(STR_ROUTE_LIST_CAPTION);
+		return this->Window::GetWidgetString(widget, stringid);
+	}
+
+	const IntervalTimer<TimerWindow> refresh_interval = {std::chrono::seconds(3), [this](auto) {
+		this->SetReport(GetRouteReport());
+	}};
 };
 
 /** Window with the report about a station. */
@@ -579,6 +641,21 @@ static WindowDesc _station_report_desc(
 	{},
 	_nested_station_report_widgets
 );
+
+/** Window definition for the routes. */
+static WindowDesc _route_list_desc(
+	WindowPosition::Automatic, "route_list", 320, 190,
+	WindowClass::Advisor, WindowClass::None,
+	{},
+	_nested_station_report_widgets
+);
+
+/** Show the routes of all trains of the player. */
+void ShowRouteList()
+{
+	CloseWindowById(WindowClass::Advisor, 1);
+	new RouteListWindow(_route_list_desc);
+}
 
 /** Look for things to improve, and show them. */
 void ShowAdvisor()

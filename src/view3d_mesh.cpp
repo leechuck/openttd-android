@@ -2548,6 +2548,20 @@ void BuildSelection3D(const Vec3 &origin, int radius, Mesh3D &mesh)
 			}
 		}
 	}
+
+	/* Pins stand upright, and are as large on the screen from far away as from close by. */
+	float size = std::max(1.0f, _view3d.camera.distance / 24);
+	for (TileIndex tile : GetPlannedPins()) {
+		int x = TileX(tile), y = TileY(tile);
+		if (!IsInsideMM(x, x0, x1 + 1) || !IsInsideMM(y, y0, y1 + 1)) continue;
+		s.origin = Vec3{static_cast<float>(x), static_cast<float>(y), 0} - origin;
+		s.base = s.origin.z;
+		float z = GetSurface(tile).At(0.5f, 0.5f);
+		static constexpr Colour3D PIN{0xF0512D, 255};
+		s.Round(0.5f, 0.5f, z, z + 0.9f * size, 0.02f * size, 0.09f * size, 8, PIN);
+		s.Round(0.5f, 0.5f, z + 0.8f * size, z + 1.0f * size, 0.16f * size, 0.3f * size, 12, PIN);
+		s.Round(0.5f, 0.5f, z + 1.0f * size, z + 1.25f * size, 0.3f * size, 0.12f * size, 12, PIN);
+	}
 }
 
 /**

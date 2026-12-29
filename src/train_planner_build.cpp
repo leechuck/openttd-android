@@ -28,12 +28,14 @@
 #include "cargotype.h"
 #include "gui.h"
 #include "industry.h"
+#include "landscape_cmd.h"
 #include "newgrf_station.h"
 #include "openttd.h"
 #include "order_cmd.h"
 #include "rail_cmd.h"
 #include "rail_design_build.h"
 #include "rail_map.h"
+#include "road_map.h"
 #include "settings_type.h"
 #include "station_base.h"
 #include "station_cmd.h"
@@ -46,8 +48,11 @@
 #include "track_func.h"
 #include "train.h"
 #include "train_cmd.h"
+#include "tunnelbridge_cmd.h"
+#include "tunnelbridge_map.h"
 #include "vehicle_cmd.h"
 #include "vehicle_gui.h"
+#include "window_func.h"
 
 #include "table/strings.h"
 
@@ -59,9 +64,21 @@ struct PurchaseStep {
 	std::function<bool()> give; ///< Gives the command.
 };
 
+/** Something that was built for a new line. */
+struct BuiltPart {
+	enum class Kind : uint8_t { Station, Span, Rail, Depot };
+	Kind kind; ///< What it is.
+	TileIndex tile; ///< Where it is.
+	TileIndex end = INVALID_TILE; ///< The other end of a station, bridge or tunnel.
+	Track track = Track::Invalid; ///< The track, for rail.
+
+	bool Exists(CompanyID company) const;
+};
+
 /** A train that is being bought. */
 struct Purchase {
 	TrainPlan plan; ///< What to buy.
+	PlannedTrack track; ///< The new line for it, if any.
 	CompanyID company; ///< Who buys it.
 	std::deque<PurchaseStep> steps; ///< What still has to be done.
 	bool expect_vehicle = false; ///< Whether the next vehicle that is built is ours.
@@ -69,6 +86,14 @@ struct Purchase {
 	VehicleID engine = VehicleID::Invalid(); ///< The new train.
 	VehicleID part = VehicleID::Invalid(); ///< The last new wagon.
 	uint waited = 0; ///< How often a step was not possible yet.
+	std::vector<BuiltPart> built; ///< What was built for the line, to be able to remove it.
+	bool removing = false; ///< Whether a line that could not be finished is being removed.
+
+	void Note(const BuiltPart &part)
+	{
+		/* What is there already is not ours to remove. */
+		if (!part.Exists(this->company)) this->built.push_back(part);
+	}
 };
 
 static std::unique_ptr<Purchase> _purchase; ///< The train that is being bought.
@@ -145,17 +170,38 @@ static void AddPurchaseSteps(Purchase &purchase)
 				continue;
 			}
 			steps.push_back({always, [s = *stop, railtype = plan.railtype]() {
+				_purchase->Note({BuiltPart::Kind::Station, s.tile, s.axis == Axis::X ? TileAddXY(s.tile, s.length - 1, 0) : TileAddXY(s.tile, 0, s.length - 1)});
 				return Command<Commands::BuildRailStation>::Post(ERR, s.tile, railtype, s.axis, 1, s.length, STAT_CLASS_DFLT, 0, NEW_STATION, true);
 			}});
+		}
+		/* What is most likely to fail comes first. */
+		for (bool spans : {true, false}) {
+			for (size_t i = 0; i < purchase.track.pieces.size(); i++) {
+				if ((purchase.track.pieces[i].kind != RoutePieceKind::Track) != spans) continue;
+				steps.push_back({always, [i]() {
+					const PlannedTrack &t = _purchase->track;
+					const RoutePiece &piece = t.pieces[i];
+					TileIndex tile{piece.cell};
+					bool is_track = piece.kind == RoutePieceKind::Track;
+					_purchase->Note({is_track ? BuiltPart::Kind::Rail : BuiltPart::Kind::Span, tile, TileIndex{piece.end}, is_track ? TrackdirToTrack(piece.trackdir) : Track::Invalid});
+					switch (piece.kind) {
+						case RoutePieceKind::Bridge: return Command<Commands::BuildBridge>::Post(ERR, TileIndex{piece.end}, tile, TransportType::Rail, t.bridges[i], t.railtype, INVALID_ROADTYPE);
+						case RoutePieceKind::Tunnel: return Command<Commands::BuildTunnel>::Post(ERR, tile, TransportType::Rail, t.railtype, INVALID_ROADTYPE);
+						default: return Command<Commands::BuildRail>::Post(ERR, tile, t.railtype, TrackdirToTrack(piece.trackdir), false);
+					}
+				}});
+			}
 		}
 		if (plan.depot.IsNew()) {
 			steps.push_back({always, []() {
 				const TrainPlan &p = _purchase->plan;
+				_purchase->Note({BuiltPart::Kind::Depot, p.depot.tile});
 				return Command<Commands::BuildRailDepot>::Post(ERR, p.depot.tile, p.railtype, p.depot.dir);
 			}});
 			for (Track track : GetDepotTracks(plan.depot)) {
 				steps.push_back({always, [track]() {
 					const TrainPlan &p = _purchase->plan;
+					_purchase->Note({BuiltPart::Kind::Rail, p.depot.track, INVALID_TILE, track});
 					return Command<Commands::BuildRail>::Post(ERR, p.depot.track, p.railtype, track, false);
 				}});
 			}
@@ -164,14 +210,14 @@ static void AddPurchaseSteps(Purchase &purchase)
 		auto is_built = []() {
 			const TrainPlan &p = _purchase->plan;
 			if (GetStopStation(p.from) == StationID::Invalid() || GetStopStation(p.to) == StationID::Invalid() || !IsRailDepotTile(p.depot.tile)) return false;
+			if (!IsPlannedTrackBuilt(_purchase->track)) return false;
 			return !p.depot.IsNew() || (IsPlainRailTile(p.depot.track) && GetTrackBits(p.depot.track).All(GetDepotTracks(p.depot)));
 		};
 		steps.push_back({is_built, []() {
 			const TrainPlan &p = _purchase->plan;
-			const Engine *e = Engine::Get(p.engine);
-			CargoType cargo = e->CanCarryCargo() && e->info.refit_mask.Test(p.cargo) ? p.cargo : INVALID_CARGO;
 			_purchase->expect_vehicle = true;
-			return Command<Commands::BuildVehicle>::Post(ERR, CcBuildPrimaryVehicle, p.depot.tile, p.engine, false, cargo, ClientID::Invalid);
+			/* Engines with room for passengers are not converted: that can cost as much as the engine. */
+			return Command<Commands::BuildVehicle>::Post(ERR, CcBuildPrimaryVehicle, p.depot.tile, p.engine, false, INVALID_CARGO, ClientID::Invalid);
 		}});
 
 		for (uint i = 0; i < plan.wagons; i++) {
@@ -213,10 +259,14 @@ static void AddPurchaseSteps(Purchase &purchase)
 	}});
 }
 
+static std::unique_ptr<Purchase> _failed_line; ///< A line that could not be finished.
+static uint _fail_after = 0; ///< For testing: after how many steps the next line fails, or \c 0.
+
 /** Something went wrong: sell what is no use, and tell the player. */
 static void FailPurchase()
 {
 	std::unique_ptr<Purchase> purchase = std::move(_purchase);
+	if (purchase->removing) return;
 	IConsolePrint(CC_DEBUG, "Buying a train stopped: {} steps left, waited {}, vehicle failed {}, engine {}, wagon {}", purchase->steps.size(), purchase->waited, purchase->failed, purchase->engine, purchase->part);
 	auto sell = [&](VehicleID id) {
 		const Train *v = Train::GetIfValid(id);
@@ -227,6 +277,11 @@ static void FailPurchase()
 	const Train *part = Train::GetIfValid(purchase->part);
 	if (part != nullptr && part->First()->index != purchase->engine) sell(purchase->part);
 	sell(purchase->engine);
+	if (!purchase->track.pieces.empty()) {
+		_failed_line = std::move(purchase);
+		/* The window lets the player choose what to do. */
+		if (FindWindowById(WindowClass::TrainPlanner, ROUTE_PLANNER_NUMBER) != nullptr) return;
+	}
 	ShowErrorMessage(GetEncodedString(STR_ERROR_TRAIN_PLANNER), GetEncodedString(STR_ERROR_TRAIN_PLANNER_STOPPED), WarningLevel::Error);
 }
 
@@ -258,7 +313,8 @@ static bool GiveNextCommand()
 	_purchase->waited = 0;
 	auto give = std::move(step.give);
 	_purchase->steps.pop_front();
-	if (!give()) {
+	bool fail = _fail_after > 0 && !_purchase->track.pieces.empty() && !_purchase->removing && --_fail_after == 0;
+	if (fail || !give()) {
 		if (_purchase != nullptr) FailPurchase();
 		return false;
 	}
@@ -274,6 +330,91 @@ static const IntervalTimer<TimerWindow> _purchase_timer = {PURCHASE_INTERVAL, []
 bool IsBuyingTrain()
 {
 	return _purchase != nullptr;
+}
+
+/** Whether it is still there, as it was built. */
+bool BuiltPart::Exists(CompanyID company) const
+{
+	if (!IsValidTile(this->tile)) return false;
+	switch (this->kind) {
+		case Kind::Station: return IsRailStationTile(this->tile) && IsTileOwner(this->tile, company);
+		case Kind::Span: return IsTileType(this->tile, TileType::TunnelBridge) && IsTileOwner(this->tile, company) && GetOtherTunnelBridgeEnd(this->tile) == this->end;
+		case Kind::Depot: return IsRailDepotTile(this->tile) && IsTileOwner(this->tile, company);
+		case Kind::Rail:
+			if (IsLevelCrossingTile(this->tile)) return IsTileOwner(this->tile, company) && GetCrossingRailTrack(this->tile) == this->track;
+			return IsPlainRailTile(this->tile) && IsTileOwner(this->tile, company) && GetTrackBits(this->tile).Test(this->track);
+	}
+	NOT_REACHED();
+}
+
+/** Whether there is a line of the player that could not be finished. */
+bool HasFailedLine()
+{
+	if (_failed_line != nullptr && (_game_mode != GameMode::Normal || _local_company != _failed_line->company)) _failed_line.reset();
+	return _failed_line != nullptr;
+}
+
+/** Keep what was built of the line that could not be finished. */
+void KeepFailedLine()
+{
+	_failed_line.reset();
+}
+
+/** Remove what was built of the line that could not be finished; IsBuyingTrain() tells whether it is still going on. */
+void RemoveFailedLine()
+{
+	if (!HasFailedLine() || _purchase != nullptr) return;
+	_purchase = std::move(_failed_line);
+	_purchase->removing = true;
+	_purchase->failed = false;
+	_purchase->waited = 0;
+	_purchase->steps.clear();
+	/* The other way around: the depot and the track before the stations. */
+	for (auto it = _purchase->built.rbegin(); it != _purchase->built.rend(); ++it) {
+		_purchase->steps.push_back({[]() { return true; }, [part = *it]() {
+			if (!part.Exists(_purchase->company)) return true;
+			switch (part.kind) {
+				case BuiltPart::Kind::Station: Command<Commands::RemoveFromRailStation>::Post(part.tile, part.end, false); break;
+				case BuiltPart::Kind::Rail: Command<Commands::RemoveRail>::Post(part.tile, part.track); break;
+				case BuiltPart::Kind::Span: case BuiltPart::Kind::Depot: Command<Commands::LandscapeClear>::Post(part.tile); break;
+			}
+			return true;
+		}});
+	}
+	/* On a server it takes a moment; a search for another line has to find the land empty. */
+	_purchase->steps.push_back({[]() {
+		return std::ranges::none_of(_purchase->built, [](const BuiltPart &part) { return part.Exists(_purchase->company); });
+	}, []() { return true; }});
+	if (!_networking) {
+		while (GiveNextCommand()) {}
+	}
+}
+
+/**
+ * Let the next line fail, for testing.
+ * @param steps After how many steps.
+ */
+void ConsoleFailRoute(uint steps)
+{
+	_fail_after = steps;
+}
+
+/** Print how building a line is going, for testing. */
+void ConsoleRouteStatus()
+{
+	uint things = 0;
+	for (TileIndex tile : Map::Iterate()) {
+		if (IsTileType(tile, TileType::Railway) || IsRailStationTile(tile) || (IsTileType(tile, TileType::TunnelBridge) && GetTunnelBridgeTransportType(tile) == TransportType::Rail)) things += IsTileOwner(tile, _local_company) ? 1 : 0;
+	}
+	uint trains = 0;
+	for (const Train *v : Train::Iterate()) trains += v->IsFrontEngine() && v->owner == _local_company && !v->vehstatus.Test(VehState::Stopped) ? 1 : 0;
+	IConsolePrint(CC_DEFAULT, "STATUS company {} busy {} steps {} failed {} things {} running trains {}", _local_company, IsBuyingTrain(), GetPurchaseStepsLeft(), HasFailedLine(), things, trains);
+}
+
+/** Get how much still has to be done for the train that is being bought. */
+size_t GetPurchaseStepsLeft()
+{
+	return _purchase != nullptr ? _purchase->steps.size() : 0;
 }
 
 /**
@@ -300,9 +441,10 @@ bool TrainPlannerBuilt(const CommandCost &result, VehicleID vehicle)
 /**
  * Buy a suggested train, with everything it needs.
  * @param plan The suggestion.
+ * @param track The line that has to be built for it, or \c nullptr.
  * @return Whether it was begun.
  */
-bool BuyPlannedTrain(const TrainPlan &plan)
+bool BuyPlannedTrain(const TrainPlan &plan, const PlannedTrack *track)
 {
 	auto refuse = [](StringID reason) {
 		ShowErrorMessage(GetEncodedString(STR_ERROR_TRAIN_PLANNER), GetEncodedString(reason), WarningLevel::Error);
@@ -318,7 +460,14 @@ bool BuyPlannedTrain(const TrainPlan &plan)
 	CommandCost from = CheckPlannedStop(plan.from, plan.railtype), to = CheckPlannedStop(plan.to, plan.railtype), depot = CheckPlannedDepot(plan.depot, plan.railtype);
 	if (from.Failed() || to.Failed() || depot.Failed()) return refuse(STR_ERROR_TRAIN_PLANNER_CHANGED);
 	Money price = plan.train_price + from.GetCost() + to.GetCost() + depot.GetCost();
+	if (track != nullptr) {
+		CommandCost line = CheckPlannedTrack(*track);
+		if (line.Failed()) return refuse(STR_ERROR_TRAIN_PLANNER_CHANGED);
+		price += line.GetCost();
+	}
 	if (price > plan.price + plan.price / 20) return refuse(STR_ERROR_TRAIN_PLANNER_CHANGED);
+	/* Prices can rise while a line is being built. */
+	if (track != nullptr) price += price / 20;
 	if (price > GetAvailableMoney(_local_company)) {
 		ShowErrorMessage(GetEncodedString(STR_ERROR_TRAIN_PLANNER), GetEncodedString(STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY, price), WarningLevel::Error);
 		return false;
@@ -326,6 +475,7 @@ bool BuyPlannedTrain(const TrainPlan &plan)
 
 	_purchase = std::make_unique<Purchase>();
 	_purchase->plan = plan;
+	if (track != nullptr) _purchase->track = *track;
 	_purchase->company = _local_company;
 	AddPurchaseSteps(*_purchase);
 	/* Without a server the results are there immediately. */
@@ -419,5 +569,136 @@ void ConsolePlanTrains(PlanStyle style, std::optional<uint32_t> buy)
 		}
 		if (id != VehicleID::Invalid()) _console_trains.emplace_back(id, p.profit);
 		IConsolePrint(CC_DEFAULT, "BOUGHT {} ok={} vehicle={} expected={}", i, ok, id, static_cast<int64_t>(p.profit));
+	}
+}
+
+/**
+ * Build lines between industries or towns and buy their trains, for testing.
+ * @param count The number of lines.
+ * @param towns Whether to connect towns.
+ */
+void ConsoleBuildRoutes(uint count, bool towns)
+{
+	AutoRestoreBackup cur_company(_current_company, _local_company);
+	static constexpr RouteWeights WEIGHTS[] = {{1, 1, 1}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+	uint tried = 0;
+	auto build = [&tried](TileIndex from_tile, TileIndex to_tile, int from, int to) {
+		/* Every choice has to be the best at what it promises. */
+		for (RouteWeights w : WEIGHTS) {
+			RoutePlanner planner;
+			auto start = std::chrono::steady_clock::now();
+			planner.Start(from_tile, to_tile, w);
+			while (!planner.Step(std::chrono::milliseconds(4))) {}
+			auto time = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+			if (!planner.GetPlan().has_value()) continue;
+			const TrainPlan &p = planner.GetPlan()->trains.front();
+			IConsolePrint(CC_DEFAULT, "COMPARE {} {} {}{}{} length {} ticks {} price {} wagons {} yearly {} ms {}", from, to, w.shortest, w.fastest, w.cheapest, planner.GetPlan()->length, p.ticks, static_cast<int64_t>(p.price), p.wagons, static_cast<int64_t>(p.yearly), time);
+		}
+
+		RouteWeights weights = WEIGHTS[tried % std::size(WEIGHTS)];
+		RoutePlanner planner;
+		auto start = std::chrono::steady_clock::now();
+		planner.Start(from_tile, to_tile, weights);
+		while (!planner.Step(std::chrono::milliseconds(4))) {}
+		auto time = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+		if (!planner.GetPlan().has_value()) {
+			IConsolePrint(CC_DEFAULT, "LINE {} -> {} weights {}{}{} ms {} none: {}", from, to, weights.shortest, weights.fastest, weights.cheapest, time, GetString(planner.GetProblem()));
+			return;
+		}
+		if (tried % 2 == 0) {
+			/* Bend it somewhere in the middle. */
+			const auto &pieces = planner.GetPlan()->track.pieces;
+			TileIndex middle{pieces[pieces.size() / 2].cell};
+			uint32_t old_length = planner.GetPlan()->length;
+			TileIndex pin = TileAddWrap(middle, tried % 4 == 0 ? 6 : -6, 6);
+			if (pin != INVALID_TILE) {
+				start = std::chrono::steady_clock::now();
+				planner.Change(weights, {pin.base()});
+				while (!planner.Step(std::chrono::milliseconds(4))) {}
+				auto pin_time = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+				bool found = planner.GetPlan().has_value();
+				bool through = found && std::ranges::any_of(planner.GetPlan()->track.pieces, [pin](const RoutePiece &piece) { return TileArea(TileIndex{piece.cell}, TileIndex{piece.end}).Contains(pin); });
+				IConsolePrint(CC_DEFAULT, "PIN {}x{} found {} through {} length {} before {} ms {} tile {}", TileX(pin), TileY(pin), found, through, found ? planner.GetPlan()->length : 0, old_length, pin_time, to_underlying(GetTileType(pin)));
+				if (!found) {
+					planner.Change(weights, {});
+					while (!planner.Step(std::chrono::milliseconds(4))) {}
+				}
+			}
+		}
+		const RoutePlan &plan = *planner.GetPlan();
+		const TrainPlan &p = plan.trains.front();
+		std::set<VehicleID> before;
+		for (const Train *v : Train::Iterate()) before.insert(v->index);
+		if (tried % 3 == 0) {
+			/* First fail somewhere, remove everything, and look whether it is as before. */
+			auto count_things = []() {
+				uint things = 0;
+				for (TileIndex tile : Map::Iterate()) things += IsTileType(tile, TileType::Railway) || IsTileType(tile, TileType::Station) || IsTileType(tile, TileType::TunnelBridge) || IsLevelCrossingTile(tile);
+				return things;
+			};
+			uint old_things = count_things();
+			ConsoleFailRoute(1 + tried * 7 % static_cast<uint>(plan.track.pieces.size() + 12));
+			bool finished = BuyPlannedTrain(p, &plan.track);
+			bool failed = HasFailedLine();
+			uint half = count_things();
+			RemoveFailedLine();
+			IConsolePrint(CC_DEFAULT, "REMOVE begun {} failed {} things before {} half {} after {} busy {}", finished, failed, old_things, half, count_things(), IsBuyingTrain());
+			ConsoleFailRoute(0);
+		}
+		before.clear();
+		for (const Train *v : Train::Iterate()) before.insert(v->index);
+		Money money = Company::Get(_local_company)->money;
+		bool ok = BuyPlannedTrain(p, &plan.track);
+		VehicleID id = VehicleID::Invalid();
+		for (const Train *v : Train::Iterate()) {
+			if (v->IsFrontEngine() && !before.contains(v->index)) id = v->index;
+		}
+		if (id != VehicleID::Invalid()) _console_trains.emplace_back(id, p.yearly);
+		IConsolePrint(CC_DEFAULT, "LINE {} -> {} at {}x{} {}x{} weights {}{}{} ms {} ok {} vehicle {} started {} price {} paid {} expected {} cargo {} wagons {} ticks {} tiles {} distance {} bridges {} tunnels {}", from, to, TileX(from_tile), TileY(from_tile), TileX(to_tile), TileY(to_tile), weights.shortest, weights.fastest, weights.cheapest, time,
+			ok, id, id != VehicleID::Invalid() && !Train::Get(id)->vehstatus.Test(VehState::Stopped), static_cast<int64_t>(p.price), static_cast<int64_t>(money - Company::Get(_local_company)->money), static_cast<int64_t>(p.yearly), GetString(CargoSpec::Get(p.cargo)->name), p.wagons, p.ticks, plan.length / 100, p.distance,
+			std::ranges::count(plan.track.pieces, RoutePieceKind::Bridge, &RoutePiece::kind), std::ranges::count(plan.track.pieces, RoutePieceKind::Tunnel, &RoutePiece::kind));
+	};
+
+	if (towns) {
+		auto get_house = [](const Town *t) {
+			for (TileIndex tile : TileArea(t->xy, 1, 1).Expand(4)) {
+				if (IsTileType(tile, TileType::House)) return tile;
+			}
+			return INVALID_TILE;
+		};
+		std::set<TownID> used;
+		for (const Town *from : Town::Iterate()) {
+			for (const Town *to : Town::Iterate()) {
+				uint distance = DistanceManhattan(from->xy, to->xy);
+				if (tried >= count) return;
+				if (from == to || used.contains(from->index) || used.contains(to->index) || distance < 40 || distance > 120) continue;
+				used.insert(from->index);
+				used.insert(to->index);
+				tried++;
+				build(get_house(from), get_house(to), from->index.base(), to->index.base());
+			}
+		}
+		return;
+	}
+
+	/* Not all tiles around an industry belong to it. */
+	auto get_tile = [](const Industry *ind) {
+		for (TileIndex tile : ind->location) {
+			if (ind->TileBelongsToIndustry(tile)) return tile;
+		}
+		return INVALID_TILE;
+	};
+	std::set<IndustryID> used;
+	for (const Industry *from : Industry::Iterate()) {
+		if (tried >= count) break;
+		for (const Industry *to : Industry::Iterate()) {
+			uint distance = DistanceManhattan(from->location.tile, to->location.tile);
+			if (from == to || used.contains(from->index) || distance < 40 || distance > 120) continue;
+			if (std::ranges::none_of(from->produced, [&](const auto &p) { return IsValidCargoType(p.cargo) && p.history[LAST_MONTH].production >= 60 && to->IsCargoAccepted(p.cargo); })) continue;
+			used.insert(from->index);
+			tried++;
+			build(get_tile(from), get_tile(to), from->index.base(), to->index.base());
+			break;
+		}
 	}
 }
