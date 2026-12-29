@@ -23,6 +23,8 @@ The design is described in [the proposal](../superpowers/specs/2026-12-28-3d-vie
 - **Report** for each station: the rating and what it is made of.
 - **Tips**: what could be improved in the company, only when asked.
 - **New train**: suggests and buys complete trains; see below.
+- **New route**: touch two places, and get the line, stations, depot and train; see below.
+- **What is wrong?** tells why a train is stuck or loses money, and **Routes** goes through the stops of a train; see below.
 
 ## New train
 
@@ -30,8 +32,8 @@ The design is described in [the proposal](../superpowers/specs/2026-12-28-3d-vie
 
 Suggests complete trains for the track you already have: what to carry, from where to where, which engine and how many wagons,
 with the price and the expected profit per year. You can look for the best profit, the lowest price or the fastest trip, change
-each part, and buy it with one button. Missing stations and a missing depot along the track are built as well; new lines between
-places are not.
+each part, and buy it with one button. Missing stations and a missing depot along the track are built as well. For a new line
+between places, use *New route*.
 
 How it works:
 
@@ -64,6 +66,53 @@ See the [design](../superpowers/specs/2026-12-28-new-train-assistant-design.md) 
 | Ready-made layouts | `src/rail_design*.cpp` |
 | Travel time and profit estimates | `src/train_estimate.cpp` |
 | Finding trains, buying them, the window | `src/train_planner*.cpp` |
+| Finding and building a new line | `src/route_search.cpp`, `src/route_planner*.cpp` |
+| What is wrong with trains and stations | `src/trouble*.cpp` |
+| Stops of a train | `src/train_route*.cpp` |
+
+## New route
+
+*New route* (under *Vehicles*) builds a railway where there is none. Touch where to load, then where to deliver. The planned line
+appears on the map with its price, travel time and expected yearly profit, and nothing is built before you press *Build*.
+
+- *Shortest*, *Fastest* and *Cheapest* choose the line; three bars set anything in between.
+- Drag the line to bend it through a place, up to three times. Drag that pin to move it, touch it to remove it.
+- When something gets in the way while building, you choose: find a way around, keep what is built, or remove it.
+
+It builds a single track for one train. It does not build passing loops or double track, or join existing track and stations.
+
+On 30 generated maps it built all 120 lines it was asked for. No train got lost or stuck, 114 lines cost within 5% of the price shown,
+and 88 trains earned within 30% of the expected profit; the middle result was 102% of it.
+
+See the [design](../superpowers/specs/2026-12-28-new-route-design.md).
+
+## What is wrong here?
+
+A red "!" on the 3D map marks a train that is stuck or loses money, or a station that no vehicle serves. Touch it, or press *What is wrong?* in the
+window of a train, to see the reason, the place on the map, and a button for what may help:
+
+- a stopped train in the way: *Start*;
+- waiting for a full load that does not come: *Leave now*;
+- trains that wait for each other: *Turn around*;
+- track that ends, a signal the wrong way round, or track of another type: the place is shown, and you repair it.
+
+It never sells, builds or removes anything. *Tips* lists the same problems. The marks can be switched off in the settings.
+
+Each of 18 made-up problem and control games was judged correctly, and none of the 120 lines above got a wrong mark. The marks are only in the 3D view.
+See the [design](../superpowers/specs/2026-12-29-what-is-wrong-design.md).
+
+## Routes
+
+![The stops of a train, with the way between them coloured](screenshots/route.jpg)
+
+*Routes* (under *Vehicles*) lists all train routes with their trains and profit. Choose one, or press *Route* in the window of a train:
+
+- `<` and `>` move the map from stop to stop, and tell what the train does there and what is waiting.
+- *Go here now* sends this train straight to the stop shown. Its orders stay as they are.
+- *Go straight*: do not stop at other stations on the way.
+- *Service after this*: visit the depot nearest to this stop when service is needed.
+
+The last two change all trains that share the orders; the card says how many. See the [design](../superpowers/specs/2026-12-29-routes-design.md).
 
 ## Computer opponents
 

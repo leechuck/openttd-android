@@ -127,6 +127,7 @@ adb shell am start -n org.openttd.android/.LauncherActivity --es args "'-d drive
   A layout that is placed up to two tiles off connects to your existing track by itself.
 - **Report** (button in the window of a station): the rating per cargo and what it is made of, the amount of cargo per month,
   and how busy the platforms are.
+- **New route**, **What is wrong?** and **Routes**: see [what this fork adds](../../docs/android/FORK.md).
 - **What can I improve?** (graphs menu, or "Tips" in the touch bar): only looks for improvements when asked.
 
 ### Multiplayer

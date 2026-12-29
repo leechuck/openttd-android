@@ -24,7 +24,7 @@ made by or affiliated with the OpenTTD team or the author of the original app.
 | Touch | Moves a cursor, like a trackpad | Touch things directly; trackpad in the app settings |
 | Menus | Those of the desktop | Large buttons near the thumb |
 | Building | At once | Shows the place and the price first, and builds after pressing *Build* |
-| Help | – | Ready-made track layouts, station reports, tips, and suggestions for complete trains |
+| Help | – | Ready-made track layouts, station reports, tips, suggestions for complete trains, whole new railway lines between two places, reasons why a train is stuck, and a tour of its stops |
 | Computer opponents | To download | Four included |
 
 The rules of the game, savegames and multiplayer are those of OpenTTD 16.0. [All differences](../docs/android/FORK.md).
