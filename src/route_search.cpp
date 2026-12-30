@@ -83,7 +83,7 @@ void RouteSearch::Begin()
 	this->goals.assign(this->to.size(), {});
 	this->queue = {};
 	if (this->to.empty()) return;
-	for (size_t i = 0; i < this->from.size(); i++) this->Examine(START | static_cast<Key>(i), this->GetCost(0, 0, this->from[i].price));
+	for (size_t i = 0; i < this->from.size(); i++) this->Examine(START | static_cast<Key>(i), this->GetCost(0, 0, this->from[i].price) + this->from[i].dislike * WEIGHT_SUM);
 }
 
 /** Get a node, which is made if needed. */
@@ -164,6 +164,14 @@ uint32_t RouteSearch::GetCost(uint32_t length, uint32_t time, uint32_t price) co
 	return length * this->weight_short + time * this->weight_fast + this->GetPriceMeasure(price) * this->weight_cheap;
 }
 
+/** Get the cost of using something that is there already. */
+uint32_t RouteSearch::GetReuseCost(uint32_t length, uint32_t time) const
+{
+	/* It has no price, but counts like new track: otherwise detours would cost nothing for those who want it cheap. */
+	uint64_t cost = static_cast<uint64_t>(length) * this->weight_short + static_cast<uint64_t>(time) * this->weight_fast + CeilDiv(length, STRAIGHT) * STRAIGHT * this->weight_cheap;
+	return static_cast<uint32_t>(cost * this->land.GetReusePercent() / 100);
+}
+
 /** Get the lowest possible cost of the rest of the way. */
 uint32_t RouteSearch::Estimate(uint32_t cell, size_t passed) const
 {
@@ -182,7 +190,8 @@ uint32_t RouteSearch::Estimate(uint32_t cell, size_t passed) const
 		y = py;
 	}
 	add(std::max({0, this->goal_area.left - x, x - this->goal_area.right}), std::max({0, this->goal_area.top - y, y - this->goal_area.bottom}));
-	return length * (this->weight_short + this->weight_fast) + pieces * STRAIGHT * this->weight_cheap;
+	uint64_t cost = length * (this->weight_short + this->weight_fast) + pieces * STRAIGHT * this->weight_cheap;
+	return static_cast<uint32_t>(cost * this->land.GetReusePercent() / 100);
 }
 
 /** Get the time for a piece of track after something else. */
@@ -237,7 +246,7 @@ void RouteSearch::Examine(Key key, uint32_t cost)
 			const RouteEnd &end = this->to[i];
 			if (end.cell != next || end.dir != dir) continue;
 			if (this->strict && this->IsUsedBefore(key, this->GetPlatformArea(end, false))) continue;
-			uint32_t total = cost + this->GetCost(0, 0, end.price);
+			uint32_t total = cost + this->GetCost(0, 0, end.price) + end.dislike * WEIGHT_SUM;
 			if (total >= this->goals[i].cost) continue;
 			this->goals[i] = {total, key, RoutePieceKind::Track};
 			this->queue.push({total, total, GOAL | static_cast<Key>(i)});
@@ -250,22 +259,30 @@ void RouteSearch::Examine(Key key, uint32_t cost)
 	trackdirs.Reset(TrackdirCrossesTrackdirs(td));
 	for (Trackdir to : trackdirs) {
 		if (!IsValidTrackdir(to)) continue;
+		if (this->land.CanReuse(next, to)) {
+			this->Reach(key, cost, RoutePieceKind::Track, next, next, to, this->GetReuseCost(IsDiagonalTrackdir(to) ? STRAIGHT : HALF, this->GetTrackTime(key, next, to)));
+			continue;
+		}
 		auto price = this->land.GetTrackPrice(next, TrackdirToTrack(to));
 		if (!price.has_value()) continue;
 		uint32_t length = IsDiagonalTrackdir(to) ? STRAIGHT : HALF;
-		this->Reach(key, cost, RoutePieceKind::Track, next, next, to, this->GetCost(length, this->GetTrackTime(key, next, to), *price));
+		this->Reach(key, cost, RoutePieceKind::Track, next, next, to, this->GetCost(length, this->GetTrackTime(key, next, to), *price) + this->land.GetDislike(next) * WEIGHT_SUM);
 	}
 
 	/* Bridges and tunnels are in line with the track before them, or after a curve. */
 	Trackdir straight = DiagDirToDiagTrackdir(dir);
-	auto add_span = [&](RoutePieceKind kind, const RouteSpan &span) {
+	auto add_span = [&](RoutePieceKind kind, const RouteSpan &span, bool reused = false) {
 		Area area = this->MakeArea(next, span.end);
 		if (this->strict && this->IsUsedBefore(key, area)) return;
 		uint32_t length = (area.right - area.left + area.bottom - area.top + 1) * STRAIGHT;
 		uint32_t time = length * span.slowness / 100;
 		if (TrackdirToDirection(td) != TrackdirToDirection(straight)) time += TIME_CURVE;
-		this->Reach(key, cost, kind, next, span.end, straight, this->GetCost(length, time, span.price));
+		this->Reach(key, cost, kind, next, span.end, straight, reused ? this->GetReuseCost(length, time) : this->GetCost(length, time, span.price));
 	};
+	if (auto span = this->land.GetReusedSpan(next, dir); span.has_value()) {
+		add_span(span->kind, *span, true);
+		return;
+	}
 	for (const RouteSpan &span : this->land.GetBridges(next, dir)) add_span(RoutePieceKind::Bridge, span);
 	if (auto tunnel = this->land.GetTunnel(next, dir); tunnel.has_value()) add_span(RoutePieceKind::Tunnel, *tunnel);
 }
@@ -280,6 +297,7 @@ bool RouteSearch::Finish(Key goal)
 	std::vector<Area> areas{this->GetPlatformArea(this->to[goal & ~GOAL], false)};
 	this->result = {};
 	this->result.to = goal & ~GOAL;
+	this->result.cost = this->goals[this->result.to].cost;
 	this->result.price = this->to[this->result.to].price;
 
 	Key key = this->goals[this->result.to].parent;
@@ -303,11 +321,15 @@ bool RouteSearch::Finish(Key goal)
 		if (piece.kind == RoutePieceKind::Track) {
 			length = IsDiagonalTrackdir(piece.trackdir) ? STRAIGHT : HALF;
 			time = this->GetTrackTime(node.parent, piece.cell, piece.trackdir);
-			piece.price = this->land.GetTrackPrice(piece.cell, TrackdirToTrack(piece.trackdir)).value_or(0);
+			piece.reused = this->land.CanReuse(piece.cell, piece.trackdir);
+			if (!piece.reused) piece.price = this->land.GetTrackPrice(piece.cell, TrackdirToTrack(piece.trackdir)).value_or(0);
 			piece.climb = Clamp(this->land.GetEdgeHeight(piece.cell, TrackdirToExitdir(piece.trackdir)) - this->land.GetEdgeHeight(piece.cell, TrackdirToExitdir(ReverseTrackdir(piece.trackdir))), -1, 1);
 		} else {
 			RouteSpan span{};
-			if (piece.kind == RoutePieceKind::Tunnel) {
+			if (auto old = this->land.GetReusedSpan(piece.cell, dir); old.has_value()) {
+				span = *old;
+				piece.reused = true;
+			} else if (piece.kind == RoutePieceKind::Tunnel) {
 				span = this->land.GetTunnel(piece.cell, dir).value_or(RouteSpan{});
 			} else {
 				for (const RouteSpan &bridge : this->land.GetBridges(piece.cell, dir)) {
@@ -317,7 +339,7 @@ bool RouteSearch::Finish(Key goal)
 			length = (area.right - area.left + area.bottom - area.top + 1) * STRAIGHT;
 			time = length * span.slowness / 100;
 			if (TrackdirToDirection(td_before) != TrackdirToDirection(piece.trackdir)) time += TIME_CURVE;
-			piece.price = span.price;
+			piece.price = piece.reused ? 0 : span.price;
 		}
 		this->result.length += length;
 		this->result.time += time;

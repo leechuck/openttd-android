@@ -367,6 +367,8 @@ add_files(
     order_gui.cpp
     order_type.h
     osk_gui.cpp
+    own_track.cpp
+    own_track.h
     palette.cpp
     palette_func.h
     pbs.cpp

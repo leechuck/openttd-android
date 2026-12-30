@@ -603,7 +603,51 @@ STR_ROUTE_PLANNER_CHEAPEST_TOOLTIP                              :{BLACK}Only car
 STR_ROUTE_PLANNER_BAR_SHORT                                     :{BLACK}Short
 STR_ROUTE_PLANNER_BAR_FAST                                      :{BLACK}Fast
 STR_ROUTE_PLANNER_BAR_CHEAP                                     :{BLACK}Cheap
+STR_ROUTE_PLANNER_BAR_REUSE                                     :{BLACK}Reuse
+STR_ROUTE_PLANNER_BAR_REUSE_TOOLTIP                             :{BLACK}How much to use your track and stations that are there already. On the left everything is new
+STR_ROUTE_PLANNER_BAR_ROOM                                      :{BLACK}Room
+STR_ROUTE_PLANNER_BAR_ROOM_TOOLTIP                              :{BLACK}How much land to keep free beside stations, to extend them later: up to four more platforms
 STR_ROUTE_PLANNER_BAR_TOOLTIP                                   :{BLACK}How important this is, compared with the others
+STR_ROUTE_PLANNER_TRACKS_ONE                                    :Track: one, for one train
+STR_ROUTE_PLANNER_TRACKS_PASSING                                :Track: one with passing places
+STR_ROUTE_PLANNER_TRACKS_TWO                                    :Track: two
+STR_ROUTE_PLANNER_TRACKS_AUTOMATIC                              :Track: automatic
+STR_ROUTE_PLANNER_TRACKS_AUTOMATIC_ONE                          :Track: automatic (one)
+STR_ROUTE_PLANNER_TRACKS_AUTOMATIC_PASSING                      :Track: automatic (passing places)
+STR_ROUTE_PLANNER_TRACKS_AUTOMATIC_TWO                          :Track: automatic (two)
+STR_ROUTE_PLANNER_TRACKS_TOOLTIP                                :{BLACK}One track is cheap. With passing places a few trains can share it: they wait there for each other. Two tracks, one for each direction, are for many trains. Automatic takes the cheapest that has room for your trains
+STR_ROUTE_PLANNER_PASSING_AUTOMATIC                             :Passing places: automatic
+STR_ROUTE_PLANNER_PASSING_AUTOMATIC_NOW                         :Passing places: automatic ({COMMA})
+STR_ROUTE_PLANNER_PASSING                                       :Passing places: {COMMA}
+STR_ROUTE_PLANNER_PASSING_TOOLTIP                               :{BLACK}How many places a line with one track gets where trains can pass each other. If there is no room for that many, you get what is possible
+STR_ROUTE_PLANNER_OPTIONS                                       :{BLACK}More options
+STR_ROUTE_PLANNER_OPTIONS_CHANGED                               :{BLACK}More options ({COMMA} changed)
+STR_ROUTE_PLANNER_OPTIONS_BACK                                  :{BLACK}Back to the bars
+STR_ROUTE_PLANNER_OPTIONS_TOOLTIP                               :{BLACK}Signals, platforms, stations, crossings and depot. Leave them as they are if you are not sure
+STR_ROUTE_PLANNER_OPTIONS_RESET                                 :{BLACK}All automatic
+STR_ROUTE_PLANNER_OPTIONS_RESET_TOOLTIP                         :{BLACK}Set all of these back
+STR_ROUTE_PLANNER_SIGNALS_AUTOMATIC                             :Signals: automatic
+STR_ROUTE_PLANNER_SIGNALS_AUTOMATIC_NOW                         :Signals: automatic ({COMMA} tile{P "" s})
+STR_ROUTE_PLANNER_SIGNALS                                       :Signals: every {COMMA} tiles
+STR_ROUTE_PLANNER_SIGNALS_TOOLTIP                               :{BLACK}Distance between signals on two tracks. Automatic is the length of a train. Shorter lets trains follow more closely, longer is cheaper
+STR_ROUTE_PLANNER_PLATFORMS_AUTOMATIC                           :Platforms: automatic
+STR_ROUTE_PLANNER_PLATFORMS_AUTOMATIC_NOW                       :Platforms: automatic ({COMMA})
+STR_ROUTE_PLANNER_PLATFORMS                                     :Platforms: {COMMA}
+STR_ROUTE_PLANNER_PLATFORMS_TOOLTIP                             :{BLACK}How many platforms new stations with two tracks get. Stations that are there stay as they are
+STR_ROUTE_PLANNER_STATIONS_EXISTING                             :Stations: use mine
+STR_ROUTE_PLANNER_STATIONS_EXTEND                               :Stations: add platforms
+STR_ROUTE_PLANNER_STATIONS_NEW                                  :Stations: build new
+STR_ROUTE_PLANNER_STATIONS_TOOLTIP                              :{BLACK}What to do where you have a station already
+STR_ROUTE_PLANNER_CROSSINGS_AUTOMATIC                           :Crossings: automatic
+STR_ROUTE_PLANNER_CROSSINGS_APART                               :Crossings: bridge, tunnel
+STR_ROUTE_PLANNER_CROSSINGS_TOOLTIP                             :{BLACK}How to get across your other track. On the level trains may have to wait for each other
+STR_ROUTE_PLANNER_DEPOT_AUTOMATIC                               :Depot: automatic
+STR_ROUTE_PLANNER_DEPOT_NEW                                     :Depot: build new
+STR_ROUTE_PLANNER_DEPOT_EXISTING                                :Depot: use mine
+STR_ROUTE_PLANNER_DEPOT_TOOLTIP                                 :{BLACK}Where trains start and are serviced. One of yours is used only where the trains come along it
+STR_ROUTE_PLANNER_TRAINS                                        :{BLACK}{COMMA} train{P "" s}, room for {COMMA}
+STR_ROUTE_PLANNER_TRAINS_LESS_TOOLTIP                           :{BLACK}One train less
+STR_ROUTE_PLANNER_TRAINS_MORE_TOOLTIP                           :{BLACK}One train more
 STR_ROUTE_PLANNER_SEARCHING                                     :{SILVER}Looking for a line...
 STR_ROUTE_PLANNER_BUILDING                                      :{SILVER}Building: {COMMA} step{P "" s} left
 STR_ROUTE_PLANNER_REMOVING                                      :{SILVER}Removing: {COMMA} step{P "" s} left
@@ -620,6 +664,11 @@ STR_ROUTE_PLANNER_BENT                                          :{SILVER}Drag a 
 STR_ROUTE_PLANNER_CANNOT_BEND                                   :{ORANGE}No line is possible through there
 STR_ROUTE_PLANNER_LINE_BRIDGES                                  :, {COMMA} bridge{P "" s}
 STR_ROUTE_PLANNER_LINE_TUNNELS                                  :, {COMMA} tunnel{P "" s}
+STR_ROUTE_PLANNER_TRAIN_WAITS                                   :{WHITE}The new train still waits in its depot
+STR_ROUTE_PLANNER_TRAIN_WAITS_WHY                               :{WHITE}It starts by itself once the other trains on this track keep clear of it. Do not start it by hand
+STR_ROUTE_PLANNER_LINE_REUSED                                   :, {COMMA} on your track
+STR_ROUTE_PLANNER_OFTEN_WAIT                                    :{ORANGE}Trains will often wait for each other
+STR_ROUTE_PLANNER_OWN_BUSY                                      :{SILVER}Your track there is too busy to share
 STR_ROUTE_PLANNER_TOTAL_TOO_EXPENSIVE                           :{BLACK}Price: {RED}{CURRENCY_LONG}, more than you have
 STR_ROUTE_PLANNER_LOSS                                          :{BLACK}Loss: about {RED}{CURRENCY_LONG} a year
 STR_ROUTE_PLANNER_CARGO_CHOICE                                  :{STRING}, about {CURRENCY_LONG} a year
@@ -632,6 +681,8 @@ STR_ROUTE_PLANNER_SAME_PLACE                                    :{SILVER}Choose 
 STR_ROUTE_PLANNER_NO_PLACE                                      :{SILVER}Choose an industry or a house of a town.
 STR_ROUTE_PLANNER_NO_CARGO                                      :{SILVER}Nothing from the first place is wanted at the second one.
 STR_ROUTE_PLANNER_NO_PLATFORM                                   :{SILVER}There is no room for a station near one of the places.
+STR_ROUTE_PLANNER_NO_HEAD                                       :{SILVER}There is no flat land for stations with two tracks here. Try one track.
+STR_ROUTE_PLANNER_NO_WAY_TWO                                    :{SILVER}There is no way for two tracks. Try one track.
 STR_ROUTE_PLANNER_NO_WAY                                        :{SILVER}There is no way for a line: water, buildings or steep land are in between.
 STR_ROUTE_PLANNER_TOO_FAR                                       :{SILVER}These places are too far apart.
 STR_ROUTE_PLANNER_NO_TRAIN                                      :{SILVER}There is no train on sale that fits.

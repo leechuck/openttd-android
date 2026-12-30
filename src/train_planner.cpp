@@ -15,6 +15,7 @@
 
 #include "stdafx.h"
 
+#include <functional>
 #include <queue>
 
 #include "train_planner.h"
@@ -67,6 +68,7 @@
 static constexpr uint32_t TICKS_PER_YEAR = Ticks::DAY_TICKS * EconomyTime::DAYS_IN_YEAR; ///< Length of a year.
 static constexpr int YEARS_FOR_BUILDINGS = 20; ///< New stations have to earn their price within this time.
 static constexpr int LINE_PROFIT_PERCENT = 75; ///< How much of the best profit the train for a new line has to make.
+static constexpr uint32_t FULL_PERCENT = 80; ///< How much of the possible number of trains a line can take without waiting too much.
 static constexpr uint MIN_FREE_CARGO = 8; ///< Less cargo per month is not worth a train.
 
 /** Follow the track from one tile to the next, for trains of the local company. */
@@ -115,9 +117,9 @@ static bool IsOwnTrack(TileIndex tile)
 }
 
 /** The arguments of a platform for the command to build it. */
-static TileArea GetPlatformArea(const PlannedStop &stop)
+TileArea GetPlatformArea(const PlannedStop &stop)
 {
-	return stop.axis == Axis::X ? TileArea(stop.tile, stop.length, 1) : TileArea(stop.tile, 1, stop.length);
+	return stop.axis == Axis::X ? TileArea(stop.tile, stop.length, stop.tracks) : TileArea(stop.tile, stop.tracks, stop.length);
 }
 
 /**
@@ -136,11 +138,11 @@ CommandCost CheckPlannedStop(const PlannedStop &stop, RailType railtype)
 			if (st == nullptr || st->owner != _local_company || !st->facilities.Test(StationFacility::Train)) ret = CMD_ERROR;
 			break;
 		}
-		case PlannedStop::Kind::Siding:
+		case PlannedStop::Kind::Siding: case PlannedStop::Kind::Head:
 			ret = CheckRailDesign(stop.design_tile, railtype, stop.design, false);
 			break;
 		default:
-			ret = Command<Commands::BuildRailStation>::Do({DoCommandFlag::Auto, DoCommandFlag::NoWater}, stop.tile, railtype, stop.axis, 1, stop.length, STAT_CLASS_DFLT, 0, NEW_STATION, true);
+			ret = Command<Commands::BuildRailStation>::Do({DoCommandFlag::Auto, DoCommandFlag::NoWater}, stop.tile, railtype, stop.axis, 1, stop.length, STAT_CLASS_DFLT, 0, stop.IsExtension() ? StationID::Invalid() : NEW_STATION, !stop.IsExtension());
 			break;
 	}
 	cur_company.Restore();
@@ -216,6 +218,7 @@ struct TrainPlanner::Data {
 		uint network = 0; ///< The connected track it is part of.
 		uint platforms = 1; ///< Number of platforms.
 		uint waiting_trains = 0; ///< Number of trains that wait for a full load here.
+		uint passing_trains = 0; ///< Number of trains that do not wait here, for a line that is not built yet.
 		CargoTypes served{}; ///< Cargo that own trains collect already.
 		bool may_wait = false; ///< Whether a waiting train leaves room for others.
 		CargoTypes produces{}; ///< Cargo that comes from here.
@@ -265,6 +268,17 @@ struct TrainPlanner::Data {
 	TileIndex wanted_track = INVALID_TILE; ///< Only look at the track that is connected to this.
 	RailType line_railtype = INVALID_RAILTYPE; ///< Type of the track, when it is about a line that does not exist yet.
 	Money line_cost = 0; ///< Price of that line.
+	uint line_shared_percent = FULL_PERCENT; ///< The same as #FULL_PERCENT for track that is shared with #line_others.
+	uint line_shared_gap = 0; ///< The same, but only where #line_others go as well.
+	uint line_passing = 0; ///< Number of places where trains pass each other, if that line has only one track.
+	uint line_section = 0; ///< Longest distance between these.
+	uint line_end_section = 0; ///< The same next to the stations.
+	uint line_gap = 0; ///< Longest distance between signals of that line, if it has a track for each direction.
+	uint trains = 1; ///< Number of trains for each plan.
+	std::vector<uint32_t> line_others; ///< How long other trains on that line need for their orders.
+	uint line_free_places = UINT8_MAX; ///< How many trains can be added to those.
+	uint32_t line_wait = 0; ///< How long trains wait for others on that line.
+	bool line_single = false; ///< Whether that line only has room for one new train.
 
 	std::vector<TileIndex> track; ///< All tiles with own track.
 	std::unordered_map<uint32_t, uint> network; ///< Number of the connected track for each tile.
@@ -344,6 +358,23 @@ static uint EstimateMonthlyRoom(const Train *v, uint capacity)
 	/* Two calls per tick with 3/4 of the speed as progress. */
 	uint ticks = 2 * distance * 16 * TILE_AXIAL_DISTANCE * 2 / 3 / std::max(1, v->GetDisplayMaxSpeed()) + 1000;
 	return capacity * (TICKS_PER_YEAR / 12) / ticks;
+}
+
+/** Get how many trains of the player use a station, and how they load there. */
+StationTrains CountStationTrains(StationID station)
+{
+	StationTrains result;
+	for (const Train *v : Train::Iterate()) {
+		if (!v->IsFrontEngine() || v->owner != _local_company) continue;
+		bool stops = false, waits = false;
+		for (const Order &order : v->Orders()) {
+			if (!order.IsType(OT_GOTO_STATION) || order.GetDestination() != station) continue;
+			stops = true;
+			waits |= order.IsFullLoadOrder();
+		}
+		if (stops) (waits ? result.waiting : result.passing)++;
+	}
+	return result;
 }
 
 /** Collect the stations of the player, and what the trains there can carry. */
@@ -1125,12 +1156,12 @@ std::optional<TrainPlan> TrainPlanner::Data::Evaluate(size_t index, const Engine
 	uint load_amount = std::max<uint>(1, wagon->info.load_amount);
 	uint once = _settings_game.order.gradual_loading ? CeilDiv(capacity, load_amount) * 40 : 100;
 	TripFigures trip;
-	trip.ticks_travel = *ticks_there + *ticks_back;
+	trip.ticks_travel = *ticks_there + *ticks_back + this->line_wait;
 	trip.ticks_station = (route.both_ways ? 4 : 2) * once + 200;
 	trip.ticks_year = TICKS_PER_YEAR;
 	trip.capacity = capacity * wagons;
-	trip.cargo_there = from.free[route.cargo] * 12;
-	trip.cargo_back = route.both_ways ? to.free[route.cargo] * 12 : 0;
+	trip.cargo_there = from.free[route.cargo] * 12 / this->trains;
+	trip.cargo_back = route.both_ways ? to.free[route.cargo] * 12 / this->trains : 0;
 	trip.full_load = !route.both_ways && from.may_wait;
 	TripResult trips = GetTrips(trip);
 	/* Nobody else comes for the cargo: then the rating depends on this train alone. The less it gets, the longer it waits. */
@@ -1138,7 +1169,7 @@ std::optional<TrainPlan> TrainPlanner::Data::Evaluate(size_t index, const Engine
 	if (alone_there || alone_back) {
 		const uint there = trip.cargo_there, back = trip.cargo_back;
 		for (int i = 0; i < 4 && trips.trips_x16 != 0; i++) {
-			uint32_t cycle = static_cast<uint32_t>(static_cast<uint64_t>(TICKS_PER_YEAR) * 16 / trips.trips_x16);
+			uint32_t cycle = static_cast<uint32_t>(static_cast<uint64_t>(TICKS_PER_YEAR) * 16 / trips.trips_x16) / this->trains;
 			uint rating = GetServiceRating(std::min(trip.ticks_travel, cycle), cycle, figures.max_speed);
 			if (alone_there) trip.cargo_there = there * std::min(rating, GOOD_RATING) / GOOD_RATING;
 			if (alone_back) trip.cargo_back = back * std::min(rating, GOOD_RATING) / GOOD_RATING;
@@ -1179,16 +1210,66 @@ std::optional<TrainPlan> TrainPlanner::Data::Evaluate(size_t index, const Engine
 	plan.engine = engine->index;
 	plan.wagon = wagon->index;
 	plan.wagons = static_cast<uint8_t>(wagons);
-	plan.train_price = engine->GetCost() + wagon_price * static_cast<int64_t>(wagons);
+	plan.trains = static_cast<uint8_t>(this->trains);
+	plan.train_price = (engine->GetCost() + wagon_price * static_cast<int64_t>(wagons)) * static_cast<int64_t>(this->trains);
 	Money building = from.cost + to.cost + route.depot.cost + this->line_cost;
 	plan.price = plan.train_price + building;
 	int life = std::max(1, engine->info.lifelength.base() + _settings_game.vehicle.extend_vehicle_life);
-	plan.yearly = yearly - engine->GetRunningCost() - wagon->GetRunningCost() * static_cast<int64_t>(wagons);
+	plan.yearly = (yearly - engine->GetRunningCost() - wagon->GetRunningCost() * static_cast<int64_t>(wagons)) * static_cast<int64_t>(this->trains);
 	plan.profit = plan.yearly - plan.train_price / life - building / YEARS_FOR_BUILDINGS;
 	plan.amount = from.free[route.cargo] + (route.both_ways ? to.free[route.cargo] : 0);
 	plan.distance = route.distance;
 	plan.ticks = *ticks_there;
 	plan.route = index;
+	if (this->line_passing > 0) {
+		/* On each part of the track there is only one train at a time, and all of them go through it twice. */
+		uint train = CeilDiv(figures.length, TILE_SIZE);
+		uint32_t tile = *ticks_there / std::max(1U, route.distance) + 1;
+		uint32_t enter = (from.length + 6) * 2 * tile;
+		uint32_t cycle = trip.ticks_travel + trip.ticks_station;
+		uint32_t turn = 2 * (this->line_section + 2 * train + 4) * tile;
+		/* The next train can come to a platform only when the one before has left it, and the track to the first passing place. */
+		uint32_t stay = (route.both_ways ? 2 : 1) * once + 100 + enter;
+		turn = std::max(turn, stay + 2 * (this->line_end_section + train) * tile);
+		uint32_t room = static_cast<uint32_t>(static_cast<uint64_t>(cycle) * FULL_PERCENT / 100 / turn);
+		/* One place where a train can wait always has to be free, or else nothing moves anymore. */
+		plan.max_trains = static_cast<uint8_t>(Clamp<uint32_t>(room, 1, 2 * this->line_passing + 1));
+	}
+	if (this->line_gap > 0) {
+		/* Trains follow each other at the distance of the signals, and take turns at the platforms and in front of them. */
+		uint train = CeilDiv(figures.length, TILE_SIZE);
+		uint32_t tile = *ticks_there / std::max(1U, route.distance) + 1;
+		uint32_t follow = (this->line_gap + 2 * train + 2) * tile;
+		uint32_t shared_follow = (this->line_shared_gap + 2 * train + 2) * tile;
+		uint32_t enter = (from.length + 6) * 2 * tile; // Slowly.
+		uint32_t stay = (route.both_ways ? 2 : 1) * once + 100 + 2 * enter;
+		uint32_t cycle = trip.ticks_travel + trip.ticks_station;
+		/* Trains of other lines are only in the way on the shared track and at the stations that were there before. */
+		auto get_free = [](const Stop &stop) { return stop.platforms - std::min(stop.platforms, stop.waiting_trains); };
+		uint32_t turn = std::max(follow, enter), shared_turn = std::max(shared_follow, enter);
+		for (const auto *stop : {&from, &to}) {
+			/* Other trains that wait for a full load keep their platforms. */
+			uint32_t stop_turn = stay / std::max(1U, get_free(*stop));
+			turn = std::max(turn, stop_turn);
+			if (stop->kind == PlannedStop::Kind::Existing) shared_turn = std::max(shared_turn, stop_turn);
+		}
+		int64_t room = static_cast<int64_t>(cycle) * FULL_PERCENT / turn;
+		int64_t shared_room = static_cast<int64_t>(cycle) * this->line_shared_percent / shared_turn;
+		for (uint32_t other : this->line_others) shared_room -= static_cast<int64_t>(cycle) * 100 / other;
+		if (!this->line_others.empty()) room = std::min(std::max<int64_t>(room, 100), shared_room);
+		plan.max_trains = static_cast<uint8_t>(Clamp<int64_t>(room / 100, this->line_others.empty() ? 1 : 0, this->line_single ? 1 : 99));
+		if (!this->line_others.empty()) plan.max_trains = static_cast<uint8_t>(std::min<uint>(plan.max_trains, this->line_free_places));
+		/* When there is not enough cargo, trains stand at the platforms. If that takes all of them, others can't pass. */
+		if (plan.full_load && from.kind == PlannedStop::Kind::Existing && this->trains > 1) {
+			uint64_t real_cycle = static_cast<uint64_t>(TICKS_PER_YEAR) * 16 / trips.trips_x16;
+			uint64_t standing = real_cycle > cycle ? this->trains * (real_cycle - cycle) * 100 / real_cycle : 0;
+			if (standing > get_free(from) * 100) plan.max_trains = std::min<uint8_t>(plan.max_trains, static_cast<uint8_t>(this->trains - 1));
+			/* The trains that are there already get the cargo first, so the new ones wait longer. */
+			if (from.waiting_trains > 0) plan.max_trains = static_cast<uint8_t>(std::min<uint>(plan.max_trains, get_free(from) + 1));
+			/* And trains that do not wait need a platform as well. Maybe they bring what this cargo is made of. */
+			if (from.passing_trains > 0) plan.max_trains = static_cast<uint8_t>(std::min<uint>(plan.max_trains, std::max(1U, get_free(from) - 1)));
+		}
+	}
 	return plan;
 }
 
@@ -1313,6 +1394,17 @@ bool TrainPlanner::PlanLine(const PlannedLine &line, PlanStyle style)
 	d.company = _local_company;
 	d.line_railtype = line.railtype;
 	d.line_cost = line.cost;
+	d.line_gap = line.gap;
+	d.line_passing = line.passing;
+	d.line_section = line.section;
+	d.line_end_section = line.end_section;
+	d.line_shared_gap = line.shared_gap;
+	d.line_shared_percent = line.shared_percent;
+	d.trains = std::max<uint>(1, line.trains);
+	d.line_others = line.others;
+	d.line_free_places = line.free_places;
+	d.line_wait = line.wait;
+	d.line_single = line.single;
 	if (!Company::IsValidID(_local_company)) {
 		this->problem = STR_TRAIN_PLANNER_NO_COMPANY;
 		return false;
@@ -1322,6 +1414,12 @@ bool TrainPlanner::PlanLine(const PlannedLine &line, PlanStyle style)
 		Data::Stop stop;
 		static_cast<PlannedStop &>(stop) = *planned;
 		stop.may_wait = true; // Nobody else uses the line.
+		stop.platforms = planned->tracks;
+		if (stop.kind == PlannedStop::Kind::Existing) {
+			StationTrains trains = CountStationTrains(stop.station);
+			stop.waiting_trains = trains.waiting;
+			stop.passing_trains = trains.passing;
+		}
 		d.FillStop(stop);
 		d.stops.push_back(std::move(stop));
 	}
@@ -1337,6 +1435,9 @@ bool TrainPlanner::PlanLine(const PlannedLine &line, PlanStyle style)
 	for (size_t i = 0; i < d.routes.size(); i++) {
 		d.routes[i].depot = line.depot;
 		d.Examine(i);
+		/* A slow train may be too much for a line that others use, while a fast one still fits. */
+		auto fits = [&d](const TrainPlan &plan) { return (d.line_gap == 0 && d.line_passing == 0) || plan.max_trains >= d.trains; };
+		if (std::ranges::any_of(d.options[i], fits)) std::erase_if(d.options[i], std::not_fn(fits));
 		if (d.options[i].empty()) continue;
 		/* The player chose the places, so show a loss as well if there is nothing better. A fast or cheap train is
 		 * preferred only among the sensible ones: the line is too expensive for a single wagon. */

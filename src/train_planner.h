@@ -41,6 +41,7 @@ struct PlannedStop {
 		LineEnd, ///< Platform at the end of the track.
 		Siding, ///< Platform beside the track.
 		OnLine, ///< Platform on the track itself.
+		Head, ///< Several platforms with a crossover at the end of a line with two tracks.
 	};
 
 	Kind kind = Kind::Existing; ///< What has to be built.
@@ -48,11 +49,15 @@ struct PlannedStop {
 	TileIndex tile = INVALID_TILE; ///< Northern tile of the platform, or the sign of an existing station.
 	Axis axis = Axis::X; ///< Direction of the platform.
 	uint8_t length = 0; ///< Length of the platform.
-	TileIndex design_tile = INVALID_TILE; ///< Northern corner of the layout for #Kind::Siding.
-	RailDesignSpec design{}; ///< The layout for #Kind::Siding.
+	uint8_t tracks = 1; ///< Number of new platforms beside each other.
+	TileIndex design_tile = INVALID_TILE; ///< Northern corner of the layout for #Kind::Siding and #Kind::Head.
+	RailDesignSpec design{}; ///< The layout for #Kind::Siding and #Kind::Head.
 	Money cost = 0; ///< Price of building it.
 	IndustryID industry = IndustryID::Invalid(); ///< The industry it is for, if any.
 	TownID town = TownID::Invalid(); ///< The town it is in, if any.
+
+	/** Whether it is a new platform directly beside those of a station that exists. */
+	bool IsExtension() const { return this->kind == Kind::LineEnd && this->station != StationID::Invalid(); }
 };
 
 /** A depot, which may still have to be built. */
@@ -79,10 +84,12 @@ struct TrainPlan {
 	EngineID wagon = EngineID::Invalid(); ///< The wagons.
 	uint8_t wagons = 0; ///< Number of wagons.
 	uint8_t max_wagons = 0; ///< Number of wagons that fit.
-	Money train_price = 0; ///< Price of the train.
+	uint8_t trains = 1; ///< Number of trains.
+	uint8_t max_trains = 1; ///< Number of trains that fit on the line.
+	Money train_price = 0; ///< Price of all trains.
 	Money price = 0; ///< Price of everything.
 	Money profit = 0; ///< Expected profit per year, after setting aside money for a new train and for what is built.
-	Money yearly = 0; ///< Expected profit per year as the game shows it for the train.
+	Money yearly = 0; ///< Expected profit per year as the game shows it, for all trains.
 	uint amount = 0; ///< Cargo per month that is waiting for a train.
 	uint distance = 0; ///< Distance in tiles.
 	uint32_t ticks = 0; ///< Time for going there.
@@ -110,6 +117,17 @@ struct PlannedLine {
 	std::vector<RouteStep> back; ///< The way back.
 	std::vector<TileIndex> tiles; ///< To show it.
 	Money cost = 0; ///< Price of the track, without stations and depot.
+	std::vector<uint32_t> others; ///< For trains that use a part of it already: how long each of them needs for its orders.
+	uint free_places = UINT8_MAX; ///< How many trains can be added to those.
+	uint32_t wait = 0; ///< How long a train waits for others on each trip.
+	bool single = false; ///< Whether there is only room for one new train, although #gap is set.
+	uint gap = 0; ///< For a line with a track for each direction: the longest distance between signals. Otherwise 0.
+	uint passing = 0; ///< Number of places where trains pass each other, for a line with one track.
+	uint section = 0; ///< For such a line: the longest distance between these places, in tiles.
+	uint end_section = 0; ///< The same, but only next to the stations.
+	uint shared_gap = 0; ///< The same, but only where trains of other lines go as well.
+	uint shared_percent = 80; ///< How much of the possible number of trains there may be on that part.
+	uint8_t trains = 1; ///< Number of trains.
 };
 
 /** The parts of a plan the player can choose differently. */
@@ -153,7 +171,16 @@ private:
 };
 
 std::vector<RouteStep> MakeRouteSteps(std::span<const WayPiece> pieces);
+
+/** The trains that use a station. */
+struct StationTrains {
+	uint waiting = 0; ///< Those that wait for a full load.
+	uint passing = 0; ///< The others.
+};
+
+StationTrains CountStationTrains(StationID station);
 CommandCost CheckPlannedStop(const PlannedStop &stop, RailType railtype);
+TileArea GetPlatformArea(const PlannedStop &stop);
 CommandCost CheckPlannedDepot(const PlannedDepot &depot, RailType railtype);
 TrackBits GetDepotTracks(const PlannedDepot &depot);
 

@@ -22,6 +22,18 @@ enum RoutePlannerWidgets : WidgetID {
 	WID_RP_BAR_SHORT, ///< How important it is that the line is short.
 	WID_RP_BAR_FAST, ///< How important it is that the line is fast.
 	WID_RP_BAR_CHEAP, ///< How important it is that the line is cheap.
+	WID_RP_BAR_REUSE, ///< How much to use track that is there already.
+	WID_RP_BAR_ROOM, ///< How much space to keep beside stations.
+	WID_RP_TRACKS, ///< Which tracks the line has.
+	WID_RP_OPTIONS, ///< Show the other options instead of the bars, or the bars again.
+	WID_RP_LEFT_SEL, ///< Either the bars or the other options.
+	WID_RP_OPTION_PASSING, ///< Number of passing places.
+	WID_RP_OPTION_SIGNALS, ///< Distance between signals.
+	WID_RP_OPTION_PLATFORMS, ///< Number of platforms.
+	WID_RP_OPTION_STATIONS, ///< Which stations to use.
+	WID_RP_OPTION_CROSSINGS, ///< How to cross other track.
+	WID_RP_OPTION_DEPOT, ///< Which depot to use.
+	WID_RP_OPTIONS_RESET, ///< Everything as it was at first.
 	WID_RP_TITLE, ///< What is carried.
 	WID_RP_CARGO_CHANGE, ///< Choose another cargo.
 	WID_RP_ENGINE, ///< The engine.
@@ -29,6 +41,9 @@ enum RoutePlannerWidgets : WidgetID {
 	WID_RP_WAGONS, ///< The wagons.
 	WID_RP_LESS, ///< One wagon less.
 	WID_RP_MORE, ///< One wagon more.
+	WID_RP_TRAINS, ///< Number of trains.
+	WID_RP_TRAINS_LESS, ///< One train less.
+	WID_RP_TRAINS_MORE, ///< One train more.
 	WID_RP_DETAILS, ///< Length and time, or what went wrong.
 	WID_RP_TOTAL, ///< Price.
 	WID_RP_YEARLY, ///< Profit.

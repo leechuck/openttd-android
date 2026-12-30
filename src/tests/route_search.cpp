@@ -53,8 +53,26 @@ public:
 		}
 	}
 
+	std::set<uint32_t> taken; ///< Tiles of another track.
+	std::set<uint32_t> beside; ///< Tiles near it.
+
+	uint32_t GetDislike(uint32_t cell) override { return this->beside.empty() || this->beside.contains(cell) ? 0 : 15; }
+
+	/** Keep away from a track, but stay near it. */
+	void Take(const RouteResult &result)
+	{
+		for (const RoutePiece &piece : result.pieces) {
+			this->taken.insert(piece.cell);
+			int x = piece.cell % this->width, y = piece.cell / this->width;
+			for (int dy = -2; dy <= 2; dy++) {
+				for (int dx = -2; dx <= 2; dx++) this->beside.insert(this->Cell(Clamp<int>(x + dx, 0, this->width - 1), Clamp<int>(y + dy, 0, this->height - 1)));
+			}
+		}
+	}
+
 	std::optional<uint32_t> GetTrackPrice(uint32_t cell, Track track) override
 	{
+		if (this->taken.contains(cell)) return std::nullopt;
 		if (this->kinds[cell] != Empty) return std::nullopt;
 		Trackdir td = TrackToTrackdir(track);
 		int climb = this->GetEdgeHeight(cell, TrackdirToExitdir(td)) - this->GetEdgeHeight(cell, TrackdirToExitdir(ReverseTrackdir(td)));
@@ -275,6 +293,45 @@ TEST_CASE("RouteSearch - chooses among platforms")
 	REQUIRE(Run(search) == RouteStatus::Found);
 	CHECK(search.GetResult().from == 1);
 	CHECK(search.GetResult().to == 1);
+}
+
+/** Find a second track in the other direction. */
+static RouteResult FindBack(TestLand &land, const RouteResult &there, RouteEnd from, RouteEnd to, RouteWeights weights = {1, 1, 1})
+{
+	land.Take(there);
+	auto back = Find(land, weights, from, to);
+	for (const RoutePiece &piece : back.pieces) CHECK_FALSE(land.taken.contains(piece.cell));
+	return back;
+}
+
+static size_t CountApart(TestLand &land, const RouteResult &result)
+{
+	return std::ranges::count_if(result.pieces, [&](const RoutePiece &piece) { return !land.beside.contains(piece.cell); });
+}
+
+TEST_CASE("RouteSearch - two tracks beside each other")
+{
+	TestLand land(96, 96);
+	/* Leave room at both ends, as the planner does. */
+	land.taken = {land.Cell(79, 59), land.Cell(78, 59), land.Cell(11, 19), land.Cell(12, 19)};
+	auto there = Find(land, {1, 1, 1}, {land.Cell(10, 20), DiagDirection::SW}, {land.Cell(80, 60), DiagDirection::SW});
+	land.taken.clear();
+	auto back = FindBack(land, there, {land.Cell(80, 59), DiagDirection::NE}, {land.Cell(10, 19), DiagDirection::NE});
+	CHECK(back.length <= there.length + 200);
+	CHECK(CountApart(land, back) == 0);
+}
+
+TEST_CASE("RouteSearch - two tracks part where that is better")
+{
+	TestLand land(96, 96);
+	/* Two gaps, each with room for one track only. */
+	land.Fill(40, 0, 42, 95, TestLand::Wall);
+	land.Fill(40, 20, 42, 20, TestLand::Empty);
+	land.Fill(40, 34, 42, 34, TestLand::Empty);
+	auto there = Find(land, {1, 1, 1}, {land.Cell(10, 20), DiagDirection::SW}, {land.Cell(80, 20), DiagDirection::SW});
+	auto back = FindBack(land, there, {land.Cell(80, 21), DiagDirection::NE}, {land.Cell(10, 21), DiagDirection::NE});
+	CHECK(CountApart(land, back) > 0);
+	CHECK(back.length > there.length);
 }
 
 TEST_CASE("RouteSearch - too far")

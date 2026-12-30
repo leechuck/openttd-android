@@ -11,15 +11,21 @@
 #define ROUTE_SEARCH_H
 
 #include <queue>
+#include <unordered_map>
+#include <unordered_set>
 
 #include "direction_type.h"
 #include "track_type.h"
+
+/** What is built at a step of the way. */
+enum class RoutePieceKind : uint8_t { Track, Bridge, Tunnel };
 
 /** A bridge or tunnel that could be built. */
 struct RouteSpan {
 	uint32_t end; ///< The tile with the other end.
 	uint32_t price; ///< Price of all of it.
 	uint16_t slowness; ///< Travel time in percent of that of normal track.
+	RoutePieceKind kind = RoutePieceKind::Bridge; ///< What it is.
 };
 
 /**
@@ -42,6 +48,15 @@ public:
 	virtual std::span<const RouteSpan> GetBridges(uint32_t cell, DiagDirection dir) = 0;
 	/** Get the tunnel that begins at a tile. */
 	virtual std::optional<RouteSpan> GetTunnel(uint32_t cell, DiagDirection dir) = 0;
+	/** Get how much a tile should be avoided, as extra length in 1/100 of a tile. */
+	virtual uint32_t GetDislike([[maybe_unused]] uint32_t cell) { return 0; }
+
+	/** Whether a train can use track that is there already. */
+	virtual bool CanReuse([[maybe_unused]] uint32_t cell, [[maybe_unused]] Trackdir td) { return false; }
+	/** Get the bridge or tunnel that is there already and can be used. */
+	virtual std::optional<RouteSpan> GetReusedSpan([[maybe_unused]] uint32_t cell, [[maybe_unused]] DiagDirection dir) { return std::nullopt; }
+	/** Get how expensive track that is there already seems, in percent of new track on flat land. 100 if there is none. */
+	virtual uint32_t GetReusePercent() const { return 100; }
 };
 
 /** What is important to the player. Only the proportion counts. */
@@ -49,6 +64,8 @@ struct RouteWeights {
 	uint8_t shortest = 1; ///< Few tiles.
 	uint8_t fastest = 1; ///< Little travel time.
 	uint8_t cheapest = 1; ///< Low price.
+	uint8_t reuse = 0; ///< How much to use what is there already, from 0 (not at all) to 100. Independent of the others.
+	uint8_t room = 0; ///< How much space to keep free beside stations, from 0 to 100. Not for the search itself.
 };
 
 /** End of a platform that the line can be connected to. */
@@ -57,10 +74,8 @@ struct RouteEnd {
 	DiagDirection dir; ///< Direction of a train that goes along the route.
 	uint32_t price = 0; ///< Price of the platform.
 	uint8_t length = 1; ///< Length of the platform, which the line must not cross.
+	uint32_t dislike = 0; ///< How much longer the way may be to avoid it, like RouteLand::GetDislike.
 };
-
-/** What is built at a step of the way. */
-enum class RoutePieceKind : uint8_t { Track, Bridge, Tunnel };
 
 /** A step of the way. */
 struct RoutePiece {
@@ -70,6 +85,8 @@ struct RoutePiece {
 	Trackdir trackdir = Trackdir::Invalid; ///< Track and direction of travel.
 	int8_t climb = 0; ///< 1 for uphill, -1 for downhill.
 	uint32_t price = 0; ///< The price.
+	bool reused = false; ///< Whether it is there already.
+	bool joins = false; ///< Whether it is new track on a tile with other track. Set by the planner.
 };
 
 /** The way that was found. */
@@ -80,6 +97,7 @@ struct RouteResult {
 	uint32_t length = 0; ///< Length in 1/100 of a tile.
 	uint32_t time = 0; ///< Travel time, compared with 1/100 of a straight and flat tile.
 	uint64_t price = 0; ///< Price including the platforms.
+	uint32_t cost = 0; ///< How good it is according to the weights; lower is better.
 };
 
 /** How far the search is. */
@@ -167,6 +185,7 @@ private:
 	bool IsUsedBefore(Key key, const Area &area);
 	uint32_t GetPriceMeasure(uint32_t price) const;
 	uint32_t GetCost(uint32_t length, uint32_t time, uint32_t price) const;
+	uint32_t GetReuseCost(uint32_t length, uint32_t time) const;
 	uint32_t Estimate(uint32_t cell, size_t passed) const;
 	void Reach(Key parent, uint32_t cost, RoutePieceKind kind, uint32_t first, uint32_t cell, Trackdir td, uint32_t step);
 	void Examine(Key key, uint32_t cost);

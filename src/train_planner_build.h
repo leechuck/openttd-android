@@ -26,7 +26,7 @@ void ConsoleRouteStatus();
 static constexpr int ROUTE_PLANNER_NUMBER = 1; ///< Window number of the window for a new line; the other one of its class has suggestions for trains.
 bool TrainPlannerBuilt(const CommandCost &result, VehicleID vehicle);
 std::string GetPlannedStopName(const PlannedStop &stop);
-void ConsoleBuildRoutes(uint count, bool towns);
+void ConsoleBuildRoutes(uint count, bool towns, RouteLayout layout, uint8_t reuse, uint8_t room, std::pair<TileIndex, TileIndex> places = {INVALID_TILE, INVALID_TILE}, bool served = false);
 void ConsolePlanTrains(PlanStyle style, std::optional<uint32_t> buy);
 
 #endif /* TRAIN_PLANNER_BUILD_H */

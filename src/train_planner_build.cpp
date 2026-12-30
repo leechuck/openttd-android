@@ -37,6 +37,8 @@
 #include "rail_map.h"
 #include "road_map.h"
 #include "settings_type.h"
+#include "pbs.h"
+#include "signal_func.h"
 #include "station_base.h"
 #include "station_cmd.h"
 #include "station_map.h"
@@ -85,6 +87,7 @@ struct Purchase {
 	bool failed = false; ///< Whether a vehicle could not be built.
 	VehicleID engine = VehicleID::Invalid(); ///< The new train.
 	VehicleID part = VehicleID::Invalid(); ///< The last new wagon.
+	VehicleID model = VehicleID::Invalid(); ///< The first new train, when there are more.
 	uint waited = 0; ///< How often a step was not possible yet.
 	std::vector<BuiltPart> built; ///< What was built for the line, to be able to remove it.
 	bool removing = false; ///< Whether a line that could not be finished is being removed.
@@ -128,6 +131,46 @@ static Order MakeStopOrder(const TrainPlan &plan, bool first)
 	return order;
 }
 
+/** Get the tile in front of the depot of a plan. */
+static TileIndex GetDepotExit(const PlannedDepot &depot)
+{
+	if (depot.IsNew()) return depot.track;
+	return IsRailDepotTile(depot.tile) ? depot.tile + TileOffsByDiagDir(GetRailDepotDirection(depot.tile)) : INVALID_TILE;
+}
+
+/** Whether trains on a line go along a depot that is there already, not just over the tile in front of it. */
+static bool PassesDepot(std::span<const RoutePiece> pieces, TileIndex depot)
+{
+	if (!IsRailDepotTile(depot)) return false;
+	DiagDirection dir = GetRailDepotDirection(depot);
+	TileIndex exit = depot + TileOffsByDiagDir(dir);
+	for (size_t i = 0; i < pieces.size(); i++) {
+		const RoutePiece &piece = pieces[i];
+		if (piece.cell != exit.base() || piece.kind != RoutePieceKind::Track || !IsDiagonalTrackdir(piece.trackdir)) continue;
+		if (DiagDirToAxis(TrackdirToExitdir(piece.trackdir)) != DiagDirToAxis(dir) && CanUseDepot(pieces, i, dir)) return true;
+	}
+	return false;
+}
+
+/**
+ * Whether trains of a line get an order for service in their own depot. Otherwise they would go to that of another line
+ * when one is connected, now or later, and not find back.
+ */
+static bool NeedsServiceOrder(const TrainPlan &plan, const PlannedTrack &track)
+{
+	if (track.pieces.empty()) return false;
+	/* One that was there before is used only if the trains come along it. */
+	if (!plan.depot.IsNew()) {
+		if (!PassesDepot(track.pieces, plan.depot.tile)) return false;
+		/* And they can go in and out. */
+		TileIndex exit = GetDepotExit(plan.depot);
+		return IsPlainRailTile(exit) && GetTrackBits(exit).All(GetDepotTracks({plan.depot.tile, exit, GetRailDepotDirection(plan.depot.tile), 0, false}));
+	}
+	/* On a one-way track, trains can't go back to a depot that is joined straight on. */
+	if (plan.depot.straight && track.first < track.pieces.size()) return false;
+	return true;
+}
+
 /** Find a train that does exactly the same already. */
 static const Train *FindSameTrain(const TrainPlan &plan)
 {
@@ -147,6 +190,120 @@ static const Train *FindSameTrain(const TrainPlan &plan)
 	return nullptr;
 }
 
+/** Remember all parts of a station with a crossover, to be able to remove it. */
+static void NoteDesign(const PlannedStop &stop)
+{
+	TileArea platforms = GetPlatformArea(stop);
+	_purchase->Note({BuiltPart::Kind::Station, platforms.tile, TileAddXY(platforms.tile, platforms.w - 1, platforms.h - 1)});
+	for (const RailDesignTile &t : GetRailDesign(stop.design).tiles) {
+		if (t.platform) continue;
+		for (Track track : t.tracks) _purchase->Note({BuiltPart::Kind::Rail, TileAddXY(stop.design_tile, t.x, t.y), INVALID_TILE, track});
+	}
+}
+
+/** A new train that can't start yet, because of trains that do not reserve their way. */
+struct WaitingTrain {
+	VehicleID train; ///< The train.
+	CompanyID company; ///< Whose it is.
+	std::set<TileIndex> tiles; ///< The track that is shared.
+	StationID stations[2]; ///< Where it goes.
+	std::vector<std::pair<TileIndex, Trackdir>> old_signals; ///< Signals that have to go before it starts.
+	uint pause = 0; ///< For how many calls to wait for an answer of the server.
+};
+static std::vector<WaitingTrain> _waiting_trains; ///< All of them.
+
+/**
+ * Whether all trains on the track that is shared reserve their way. Those that left a station before there were
+ * signals do not, and would not be seen by the new train.
+ */
+static bool CanShareTrack(const WaitingTrain &waiting)
+{
+	for (const Train *v : Train::Iterate()) {
+		if (!v->IsFrontEngine() || v->index == waiting.train || !waiting.tiles.contains(v->tile) || v->IsInDepot()) continue;
+		if (v->vehstatus.Test(VehState::Crashed)) return false; // It has no direction any more, and is cleared away soon.
+		if (IsRailStationTile(v->tile) && v->current_order.IsType(OT_LOADING) && GetStationIndex(v->tile) != waiting.stations[0] && GetStationIndex(v->tile) != waiting.stations[1]) continue;
+		/* All of the train, and of the platform: the front alone is reserved in any case. */
+		for (const Train *u = v; u != nullptr; u = u->Next()) {
+			if (u->track == Track::Depot) continue;
+			if (u->track == Track::Wormhole) {
+				if (!HasTunnelBridgeReservation(u->tile)) return false;
+				continue;
+			}
+			if (!GetReservedTrackbits(u->tile).Any(u->track)) return false;
+			if (!IsRailStationTile(u->tile)) continue;
+			TileIndexDiff diff = TileOffsByAxis(GetRailStationAxis(u->tile));
+			for (TileIndex tile = u->tile; IsCompatibleTrainStationTile(tile, u->tile); tile += diff) {
+				if (!HasStationReservation(tile)) return false;
+			}
+			for (TileIndex tile = u->tile; IsCompatibleTrainStationTile(tile, u->tile); tile -= diff) {
+				if (!HasStationReservation(tile)) return false;
+			}
+		}
+		/* And the way before it. */
+		if (!v->current_order.IsType(OT_LOADING) && !FollowTrainReservation(v).okay) return false;
+	}
+	return true;
+}
+
+/**
+ * Whether a signal can be removed. A train that waits at it would drive on, whatever is in front of it; so there must be
+ * neither a train nor the end of a reserved way, on both sides.
+ */
+static bool CanRemoveSignal(TileIndex tile, Track track)
+{
+	static constexpr uint NETWORK_DISTANCE = 10; ///< It takes a moment until the server does it.
+	std::array<TileIndex, 3> tiles{tile};
+	for (size_t i = 0; i < 2; i++) {
+		Trackdir td = TrackToTrackdir(track);
+		tiles[i + 1] = TileAddByDiagDir(tile, TrackdirToExitdir(i == 0 ? td : ReverseTrackdir(td)));
+	}
+	for (TileIndex t : tiles) {
+		if (GetReservedTrackbits(t).Any()) return false;
+	}
+	for (const Train *v : Train::Iterate()) {
+		if (std::ranges::find(tiles, TileIndex{v->tile}) != tiles.end()) return false;
+		if (_networking && DistanceManhattan(v->tile, tile) < NETWORK_DISTANCE) return false;
+	}
+	return true;
+}
+
+/** Remove the signals that would let trains wait in the way of others. Returns whether all are gone. */
+static bool RemoveOldSignals(WaitingTrain &waiting)
+{
+	static constexpr uint PAUSE = 60; ///< Three seconds.
+	if (waiting.pause > 0) {
+		waiting.pause--;
+		return false;
+	}
+	bool done = true;
+	for (auto [tile, td] : waiting.old_signals) {
+		Track track = TrackdirToTrack(td);
+		if (!IsPlainRailTile(tile) || !IsTileOwner(tile, waiting.company) || !HasTrack(tile, track) || !HasSignalOnTrack(tile, track)) continue;
+		done = false;
+		if (!CanRemoveSignal(tile, track)) continue;
+		Command<Commands::RemoveSignal>::Post(tile, track);
+		if (_networking) waiting.pause = PAUSE;
+	}
+	return done;
+}
+
+/** Start the trains that can start now. */
+static const IntervalTimer<TimerWindow> _waiting_timer = {std::chrono::milliseconds(50), [](auto) {
+	if (_waiting_trains.empty()) return;
+	if (_game_mode != GameMode::Normal) {
+		_waiting_trains.clear();
+		return;
+	}
+	AutoRestoreBackup cur_company(_current_company, _local_company);
+	std::erase_if(_waiting_trains, [](WaitingTrain &waiting) {
+		const Train *v = Train::GetIfValid(waiting.train);
+		if (waiting.company != _local_company || v == nullptr || v->owner != waiting.company || !v->IsFrontEngine() || !v->IsStoppedInDepot()) return true;
+		if (!RemoveOldSignals(waiting) || !CanShareTrack(waiting)) return false;
+		Command<Commands::StartStopVehicle>::Post(STR_ERROR_TRAIN_PLANNER, v->tile, v->index, false);
+		return true;
+	});
+}};
+
 /** Collect everything that has to be done. */
 static void AddPurchaseSteps(Purchase &purchase)
 {
@@ -163,7 +320,13 @@ static void AddPurchaseSteps(Purchase &purchase)
 	} else {
 		for (const PlannedStop *stop : {&plan.from, &plan.to}) {
 			if (stop->kind == PlannedStop::Kind::Existing) continue;
-			if (stop->kind == PlannedStop::Kind::Siding) {
+			if (stop->kind == PlannedStop::Kind::Head) {
+				steps.push_back({always, [s = *stop]() {
+					NoteDesign(s);
+					return true;
+				}});
+			}
+			if (stop->kind == PlannedStop::Kind::Siding || stop->kind == PlannedStop::Kind::Head) {
 				for (RailDesignStep &step : GetRailDesignSteps(stop->design_tile, plan.railtype, stop->design)) {
 					steps.push_back({[step]() { return step.IsPossible(); }, step.build});
 				}
@@ -171,13 +334,13 @@ static void AddPurchaseSteps(Purchase &purchase)
 			}
 			steps.push_back({always, [s = *stop, railtype = plan.railtype]() {
 				_purchase->Note({BuiltPart::Kind::Station, s.tile, s.axis == Axis::X ? TileAddXY(s.tile, s.length - 1, 0) : TileAddXY(s.tile, 0, s.length - 1)});
-				return Command<Commands::BuildRailStation>::Post(ERR, s.tile, railtype, s.axis, 1, s.length, STAT_CLASS_DFLT, 0, NEW_STATION, true);
+				return Command<Commands::BuildRailStation>::Post(ERR, s.tile, railtype, s.axis, 1, s.length, STAT_CLASS_DFLT, 0, s.IsExtension() ? StationID::Invalid() : NEW_STATION, !s.IsExtension());
 			}});
 		}
 		/* What is most likely to fail comes first. */
 		for (bool spans : {true, false}) {
 			for (size_t i = 0; i < purchase.track.pieces.size(); i++) {
-				if ((purchase.track.pieces[i].kind != RoutePieceKind::Track) != spans) continue;
+				if (purchase.track.pieces[i].reused || (purchase.track.pieces[i].kind != RoutePieceKind::Track) != spans) continue;
 				steps.push_back({always, [i]() {
 					const PlannedTrack &t = _purchase->track;
 					const RoutePiece &piece = t.pieces[i];
@@ -207,10 +370,21 @@ static void AddPurchaseSteps(Purchase &purchase)
 			}
 		}
 
+		for (size_t i = 0; i < purchase.track.signals.size(); i++) {
+			steps.push_back({[i]() {
+				const RouteSignal &signal = _purchase->track.signals[i];
+				return IsPlainRailTile(TileIndex{signal.cell}) && HasTrack(TileIndex{signal.cell}, TrackdirToTrack(signal.trackdir));
+			}, [i]() {
+				const RouteSignal &signal = _purchase->track.signals[i];
+				SignalVariant variant = TimerGameCalendar::year < _settings_client.gui.semaphore_build_before ? SignalVariant::Semaphore : SignalVariant::Electric;
+				return Command<Commands::BuildSignal>::Post(ERR, TileIndex{signal.cell}, TrackdirToTrack(signal.trackdir), signal.one_way ? SignalType::PathOneWay : SignalType::Path, variant, false, false, false, SignalType::Path, SignalType::PathOneWay, 0, SignalAlongTrackdir(signal.trackdir));
+			}});
+		}
+
 		auto is_built = []() {
 			const TrainPlan &p = _purchase->plan;
 			if (GetStopStation(p.from) == StationID::Invalid() || GetStopStation(p.to) == StationID::Invalid() || !IsRailDepotTile(p.depot.tile)) return false;
-			if (!IsPlannedTrackBuilt(_purchase->track)) return false;
+			if (!IsPlannedTrackBuilt(_purchase->track) || !ArePlannedSignalsBuilt(_purchase->track)) return false;
 			return !p.depot.IsNew() || (IsPlainRailTile(p.depot.track) && GetTrackBits(p.depot.track).All(GetDepotTracks(p.depot)));
 		};
 		steps.push_back({is_built, []() {
@@ -248,13 +422,53 @@ static void AddPurchaseSteps(Purchase &purchase)
 				return Command<Commands::InsertOrder>::Post(ERR, _purchase->plan.depot.tile, _purchase->engine, static_cast<VehicleOrderID>(i), MakeStopOrder(_purchase->plan, i == 0));
 			}});
 		}
+		if (NeedsServiceOrder(plan, purchase.track)) {
+			/* Where the train comes along the depot: on the way there, or back. */
+			auto there = std::span(purchase.track.pieces).first(std::min(purchase.track.first, purchase.track.pieces.size()));
+			auto at_depot = std::ranges::find(there, GetDepotExit(plan.depot).base(), &RoutePiece::cell);
+			/* Trains can enter a depot that is joined straight on only against the direction in which they leave it. */
+			bool on_way_back = at_depot == there.end() || (plan.depot.straight && plan.depot.dir == TrackdirToExitdir(at_depot->trackdir));
+			if (!plan.depot.IsNew()) on_way_back = PassesDepot(std::span(purchase.track.pieces).subspan(there.size()), plan.depot.tile);
+			steps.push_back({[]() { return GetNewTrain() != nullptr && GetNewTrain()->GetNumOrders() == 2; }, [on_way_back]() {
+				Order order;
+				order.MakeGoToDepot(GetDepotDestinationIndex(_purchase->plan.depot.tile), {OrderDepotTypeFlag::PartOfOrders, OrderDepotTypeFlag::Service});
+				return Command<Commands::InsertOrder>::Post(ERR, _purchase->plan.depot.tile, _purchase->engine, static_cast<VehicleOrderID>(on_way_back ? 2 : 1), order);
+			}});
+		}
 	}
 
-	steps.push_back({[]() { return GetNewTrain() != nullptr && GetNewTrain()->GetNumOrders() == 2; }, []() {
+	const int num_orders = NeedsServiceOrder(plan, purchase.track) ? 3 : 2;
+	steps.push_back({[num_orders]() { return GetNewTrain() != nullptr && GetNewTrain()->GetNumOrders() == num_orders; }, []() {
+		if (!_purchase->track.shared.empty()) {
+			WaitingTrain waiting{_purchase->engine, _purchase->company, {_purchase->track.shared.begin(), _purchase->track.shared.end()}, {GetStopStation(_purchase->plan.from), GetStopStation(_purchase->plan.to)}, _purchase->track.old_signals};
+			if (!RemoveOldSignals(waiting) || !CanShareTrack(waiting)) {
+				_waiting_trains.push_back(std::move(waiting));
+				ShowErrorMessage(GetEncodedString(STR_ROUTE_PLANNER_TRAIN_WAITS), GetEncodedString(STR_ROUTE_PLANNER_TRAIN_WAITS_WHY), WarningLevel::Info);
+				return true;
+			}
+		}
 		return Command<Commands::StartStopVehicle>::Post(ERR, GetNewTrain()->tile, _purchase->engine, false);
 	}});
-	steps.push_back({[]() { return GetNewTrain() != nullptr && !GetNewTrain()->vehstatus.Test(VehState::Stopped); }, []() {
-		ShowVehicleViewWindow(GetNewTrain());
+	auto is_started = []() { return GetNewTrain() != nullptr && !GetNewTrain()->vehstatus.Test(VehState::Stopped); };
+	for (uint i = 1; i < plan.trains; i++) {
+		steps.push_back({is_started, []() {
+			if (_purchase->model == VehicleID::Invalid()) _purchase->model = _purchase->engine;
+			/* From here on the line is in use, so it stays when something goes wrong. */
+			_purchase->track = {};
+			_purchase->engine = VehicleID::Invalid();
+			_purchase->part = VehicleID::Invalid();
+			_purchase->expect_vehicle = true;
+			return Command<Commands::CloneVehicle>::Post(ERR, CcCloneVehicle, _purchase->plan.depot.tile, _purchase->model, true);
+		}});
+		steps.push_back({[num_orders]() { return GetNewTrain() != nullptr && GetNewTrain()->GetNumOrders() == num_orders; }, []() {
+			return Command<Commands::StartStopVehicle>::Post(ERR, GetNewTrain()->tile, _purchase->engine, false);
+		}});
+	}
+	steps.push_back({[is_started]() {
+		return is_started() || (GetNewTrain() != nullptr && std::ranges::find(_waiting_trains, _purchase->engine, &WaitingTrain::train) != _waiting_trains.end());
+	}, []() {
+		const Train *v = Train::GetIfValid(_purchase->model);
+		ShowVehicleViewWindow(v != nullptr ? v : GetNewTrain());
 		return true;
 	}});
 }
@@ -274,6 +488,8 @@ static void FailPurchase()
 		if (id == purchase->engine && !v->vehstatus.Test(VehState::Stopped)) return;
 		Command<Commands::SellVehicle>::Post(v->tile, id, id == purchase->engine, false, ClientID::Invalid);
 	};
+	/* When the first train is running, the line stays. */
+	if (const Train *v = Train::GetIfValid(purchase->engine); v != nullptr && v->owner == purchase->company && !v->vehstatus.Test(VehState::Stopped)) purchase->track = {};
 	const Train *part = Train::GetIfValid(purchase->part);
 	if (part != nullptr && part->First()->index != purchase->engine) sell(purchase->part);
 	sell(purchase->engine);
@@ -369,6 +585,13 @@ void RemoveFailedLine()
 	_purchase->failed = false;
 	_purchase->waited = 0;
 	_purchase->steps.clear();
+	for (const RouteSignal &signal : _purchase->track.signals) {
+		if (!signal.on_old_track) continue;
+		_purchase->steps.push_back({[]() { return true; }, [tile = TileIndex{signal.cell}, track = TrackdirToTrack(signal.trackdir)]() {
+			if (IsPlainRailTile(tile) && IsTileOwner(tile, _purchase->company) && HasSignalOnTrack(tile, track)) Command<Commands::RemoveSignal>::Post(tile, track);
+			return true;
+		}});
+	}
 	/* The other way around: the depot and the track before the stations. */
 	for (auto it = _purchase->built.rbegin(); it != _purchase->built.rend(); ++it) {
 		_purchase->steps.push_back({[]() { return true; }, [part = *it]() {
@@ -402,13 +625,14 @@ void ConsoleFailRoute(uint steps)
 /** Print how building a line is going, for testing. */
 void ConsoleRouteStatus()
 {
-	uint things = 0;
+	uint things = 0, signals = 0;
 	for (TileIndex tile : Map::Iterate()) {
+		if (IsPlainRailTile(tile) && IsTileOwner(tile, _local_company) && HasSignals(tile)) signals += GetPresentSignals(tile) * tile.base() % 65521; // Also changes when one is moved.
 		if (IsTileType(tile, TileType::Railway) || IsRailStationTile(tile) || (IsTileType(tile, TileType::TunnelBridge) && GetTunnelBridgeTransportType(tile) == TransportType::Rail)) things += IsTileOwner(tile, _local_company) ? 1 : 0;
 	}
 	uint trains = 0;
 	for (const Train *v : Train::Iterate()) trains += v->IsFrontEngine() && v->owner == _local_company && !v->vehstatus.Test(VehState::Stopped) ? 1 : 0;
-	IConsolePrint(CC_DEFAULT, "STATUS company {} busy {} steps {} failed {} things {} running trains {}", _local_company, IsBuyingTrain(), GetPurchaseStepsLeft(), HasFailedLine(), things, trains);
+	IConsolePrint(CC_DEFAULT, "STATUS company {} busy {} steps {} failed {} things {} signals {} running trains {}", _local_company, IsBuyingTrain(), GetPurchaseStepsLeft(), HasFailedLine(), things, signals, trains);
 }
 
 /** Get how much still has to be done for the train that is being bought. */
@@ -576,18 +800,26 @@ void ConsolePlanTrains(PlanStyle style, std::optional<uint32_t> buy)
  * Build lines between industries or towns and buy their trains, for testing.
  * @param count The number of lines.
  * @param towns Whether to connect towns.
+ * @param layout The kind of line.
+ * @param reuse How much to use track that is there already, up to 100.
+ * @param room How much space to keep for more platforms, up to 100.
  */
-void ConsoleBuildRoutes(uint count, bool towns)
+void ConsoleBuildRoutes(uint count, bool towns, RouteLayout layout, uint8_t reuse, uint8_t room, std::pair<TileIndex, TileIndex> places, bool served)
 {
+	/* More than all of it: the same places as with it, but without using anything, to compare. */
+	bool spread = reuse > 0;
+	if (reuse > 100) reuse = 0;
 	AutoRestoreBackup cur_company(_current_company, _local_company);
 	static constexpr RouteWeights WEIGHTS[] = {{1, 1, 1}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
 	uint tried = 0;
-	auto build = [&tried](TileIndex from_tile, TileIndex to_tile, int from, int to) {
+	auto build = [&tried, layout, reuse, room](TileIndex from_tile, TileIndex to_tile, int from, int to) {
 		/* Every choice has to be the best at what it promises. */
 		for (RouteWeights w : WEIGHTS) {
+			w.reuse = reuse;
+			w.room = room;
 			RoutePlanner planner;
 			auto start = std::chrono::steady_clock::now();
-			planner.Start(from_tile, to_tile, w);
+			planner.Start(from_tile, to_tile, w, {}, layout);
 			while (!planner.Step(std::chrono::milliseconds(4))) {}
 			auto time = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
 			if (!planner.GetPlan().has_value()) continue;
@@ -596,16 +828,18 @@ void ConsoleBuildRoutes(uint count, bool towns)
 		}
 
 		RouteWeights weights = WEIGHTS[tried % std::size(WEIGHTS)];
+		weights.reuse = reuse;
+		weights.room = room;
 		RoutePlanner planner;
 		auto start = std::chrono::steady_clock::now();
-		planner.Start(from_tile, to_tile, weights);
+		planner.Start(from_tile, to_tile, weights, {}, layout);
 		while (!planner.Step(std::chrono::milliseconds(4))) {}
 		auto time = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
 		if (!planner.GetPlan().has_value()) {
 			IConsolePrint(CC_DEFAULT, "LINE {} -> {} weights {}{}{} ms {} none: {}", from, to, weights.shortest, weights.fastest, weights.cheapest, time, GetString(planner.GetProblem()));
 			return;
 		}
-		if (tried % 2 == 0) {
+		if (tried % 2 == 0 && reuse == 0) {
 			/* Bend it somewhere in the middle. */
 			const auto &pieces = planner.GetPlan()->track.pieces;
 			TileIndex middle{pieces[pieces.size() / 2].cell};
@@ -613,14 +847,14 @@ void ConsoleBuildRoutes(uint count, bool towns)
 			TileIndex pin = TileAddWrap(middle, tried % 4 == 0 ? 6 : -6, 6);
 			if (pin != INVALID_TILE) {
 				start = std::chrono::steady_clock::now();
-				planner.Change(weights, {pin.base()});
+				planner.Change(weights, {pin.base()}, layout);
 				while (!planner.Step(std::chrono::milliseconds(4))) {}
 				auto pin_time = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
 				bool found = planner.GetPlan().has_value();
 				bool through = found && std::ranges::any_of(planner.GetPlan()->track.pieces, [pin](const RoutePiece &piece) { return TileArea(TileIndex{piece.cell}, TileIndex{piece.end}).Contains(pin); });
 				IConsolePrint(CC_DEFAULT, "PIN {}x{} found {} through {} length {} before {} ms {} tile {}", TileX(pin), TileY(pin), found, through, found ? planner.GetPlan()->length : 0, old_length, pin_time, to_underlying(GetTileType(pin)));
 				if (!found) {
-					planner.Change(weights, {});
+					planner.Change(weights, {}, layout);
 					while (!planner.Step(std::chrono::milliseconds(4))) {}
 				}
 			}
@@ -650,15 +884,39 @@ void ConsoleBuildRoutes(uint count, bool towns)
 		Money money = Company::Get(_local_company)->money;
 		bool ok = BuyPlannedTrain(p, &plan.track);
 		VehicleID id = VehicleID::Invalid();
+		uint started = 0;
 		for (const Train *v : Train::Iterate()) {
-			if (v->IsFrontEngine() && !before.contains(v->index)) id = v->index;
+			if (!v->IsFrontEngine() || before.contains(v->index)) continue;
+			if (id == VehicleID::Invalid()) id = v->index;
+			_console_trains.emplace_back(v->index, p.yearly / p.trains);
+			started += !v->vehstatus.Test(VehState::Stopped);
 		}
-		if (id != VehicleID::Invalid()) _console_trains.emplace_back(id, p.yearly);
+		{
+			uint apart = 0;
+			std::set<uint32_t> beside;
+			for (size_t i = 0; i < plan.track.first; i++) {
+				for (TileIndex tile : TileArea(TileIndex{plan.track.pieces[i].cell}, TileIndex{plan.track.pieces[i].end}).Expand(3)) beside.insert(tile.base());
+			}
+			for (size_t i = plan.track.first; i < plan.track.pieces.size(); i++) apart += !beside.contains(plan.track.pieces[i].cell);
+			{
+			for (const PlannedStop *stop : {&p.from, &p.to}) {
+				if (stop->kind != PlannedStop::Kind::Existing) IConsolePrint(CC_DEFAULT, "ROOM train {} rows {}", id, GetStationRoom(GetPlatformArea(*stop), stop->axis, 4).size() / stop->length);
+			}
+		}
+		IConsolePrint(CC_DEFAULT, "TRACKS trains {} started {} max {} platforms {} length {} signals {} there {} back {} apart {} amount {} capacity from {}x{} to {}x{} reused {} joins {} old {} shared {} existing {}{} busy {} first {} extended {}{} depot {}x{} new {} straight {} service {}", p.trains, started, p.max_trains, p.from.tracks, p.from.length, plan.track.signals.size(), plan.track.first, plan.track.pieces.size() - plan.track.first, apart, p.amount,
+				TileX(p.from.tile), TileY(p.from.tile), TileX(p.to.tile), TileY(p.to.tile),
+				std::ranges::count(plan.track.pieces, true, &RoutePiece::reused), std::ranges::count(plan.track.pieces, true, &RoutePiece::joins), plan.track.old_signals.size(), plan.track.shared.size(), p.from.kind == PlannedStop::Kind::Existing, p.to.kind == PlannedStop::Kind::Existing, plan.busy, id, p.from.IsExtension(), p.to.IsExtension(),
+				TileX(p.depot.tile), TileY(p.depot.tile), p.depot.IsNew(), p.depot.straight, NeedsServiceOrder(p, plan.track));
+		}
 		IConsolePrint(CC_DEFAULT, "LINE {} -> {} at {}x{} {}x{} weights {}{}{} ms {} ok {} vehicle {} started {} price {} paid {} expected {} cargo {} wagons {} ticks {} tiles {} distance {} bridges {} tunnels {}", from, to, TileX(from_tile), TileY(from_tile), TileX(to_tile), TileY(to_tile), weights.shortest, weights.fastest, weights.cheapest, time,
 			ok, id, id != VehicleID::Invalid() && !Train::Get(id)->vehstatus.Test(VehState::Stopped), static_cast<int64_t>(p.price), static_cast<int64_t>(money - Company::Get(_local_company)->money), static_cast<int64_t>(p.yearly), GetString(CargoSpec::Get(p.cargo)->name), p.wagons, p.ticks, plan.length / 100, p.distance,
 			std::ranges::count(plan.track.pieces, RoutePieceKind::Bridge, &RoutePiece::kind), std::ranges::count(plan.track.pieces, RoutePieceKind::Tunnel, &RoutePiece::kind));
 	};
 
+	if (places.first != INVALID_TILE) {
+		build(places.first, places.second, 0, 0);
+		return;
+	}
 	if (towns) {
 		auto get_house = [](const Town *t) {
 			for (TileIndex tile : TileArea(t->xy, 1, 1).Expand(4)) {
@@ -672,6 +930,7 @@ void ConsoleBuildRoutes(uint count, bool towns)
 				uint distance = DistanceManhattan(from->xy, to->xy);
 				if (tried >= count) return;
 				if (from == to || used.contains(from->index) || used.contains(to->index) || distance < 40 || distance > 120) continue;
+				if (spread && std::ranges::any_of(from->stations_near, [](const Station *st) { return st->owner == _local_company; }) && std::ranges::any_of(to->stations_near, [](const Station *st) { return st->owner == _local_company; })) continue;
 				used.insert(from->index);
 				used.insert(to->index);
 				tried++;
@@ -688,12 +947,20 @@ void ConsoleBuildRoutes(uint count, bool towns)
 		}
 		return INVALID_TILE;
 	};
+	if (count == 0) {
+		for (const Industry *ind : Industry::Iterate()) {
+			IConsolePrint(CC_DEFAULT, "INDUSTRY {} {} at {}x{} own station {}", ind->index, GetString(STR_INDUSTRY_NAME, ind->index), TileX(ind->location.tile), TileY(ind->location.tile),
+				std::ranges::any_of(ind->stations_near, [](const Station *st) { return st->owner == _local_company; }));
+		}
+	}
 	std::set<IndustryID> used;
 	for (const Industry *from : Industry::Iterate()) {
 		if (tried >= count) break;
 		for (const Industry *to : Industry::Iterate()) {
 			uint distance = DistanceManhattan(from->location.tile, to->location.tile);
 			if (from == to || used.contains(from->index) || distance < 40 || distance > 120) continue;
+			/* The next line is for something that is not served yet. */
+			if ((spread || served) && served != std::ranges::any_of(from->stations_near, [](const Station *st) { return st->owner == _local_company; })) continue;
 			if (std::ranges::none_of(from->produced, [&](const auto &p) { return IsValidCargoType(p.cargo) && p.history[LAST_MONTH].production >= 60 && to->IsCargoAccepted(p.cargo); })) continue;
 			used.insert(from->index);
 			tried++;

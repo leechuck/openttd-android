@@ -12,6 +12,7 @@
 #include "console_internal.h"
 #include "debug.h"
 #include "engine_func.h"
+#include "industry.h"
 #include "landscape.h"
 #include "saveload/saveload_func.h"
 #include "network/core/network_game_info.h"
@@ -32,6 +33,7 @@
 #include "viewport_func.h"
 #include "window_func.h"
 #include "timer/timer.h"
+#include "timer/timer_window.h"
 #include "company_func.h"
 #include "core/backup_type.hpp"
 #include "route_planner.h"
@@ -1571,11 +1573,40 @@ static bool ConFailRoute(std::span<std::string_view> argv)
  */
 static bool ConBuildRoutes(std::span<std::string_view> argv)
 {
-	if (argv.size() < 2 || argv.size() > 4) {
-		IConsolePrint(CC_HELP, "Build railway lines between industries or towns, with trains. Usage: 'build_routes <number> [<company>] [towns]'.");
+	if (argv.size() < 2) {
+		IConsolePrint(CC_HELP, "Build railway lines between industries or towns, with trains. Usage: 'build_routes <number> [<company>] [towns|industries|served] [one|passing|two|auto] [<trains>] [<reuse>] [<room>] [<industry> <industry>]'.");
+		IConsolePrint(CC_HELP, "Anywhere: 'signals=<tiles>', 'platforms=<number>', 'passing=<number>', 'stations=extend|new', 'crossings=apart', 'depot=new|old'.");
 		IConsolePrint(CC_HELP, "Changing the company is only possible in single player. Use 'plan_trains' to see how the trains are doing.");
 		return true;
 	}
+	RouteLayout layout;
+	std::vector<std::string_view> args;
+	for (std::string_view arg : argv) {
+		size_t split = arg.find('=');
+		if (split == std::string_view::npos) {
+			args.push_back(arg);
+			continue;
+		}
+		std::string_view name = arg.substr(0, split), value = arg.substr(split + 1);
+		RouteOptions &o = layout.options;
+		if (name == "signals") {
+			o.signals = static_cast<uint8_t>(ParseInteger(value).value_or(0));
+		} else if (name == "platforms") {
+			o.platforms = static_cast<uint8_t>(ParseInteger(value).value_or(0));
+		} else if (name == "passing") {
+			o.passing = static_cast<uint8_t>(ParseInteger(value).value_or(0));
+		} else if (name == "stations") {
+			o.stations = value == "new" ? RouteStations::New : value == "extend" ? RouteStations::Extend : RouteStations::Existing;
+		} else if (name == "crossings") {
+			o.crossings = value == "apart" ? RouteCrossings::Apart : RouteCrossings::Automatic;
+		} else if (name == "depot") {
+			o.depot = value == "new" ? RouteDepot::New : value == "old" ? RouteDepot::Existing : RouteDepot::Automatic;
+		} else {
+			return false;
+		}
+	}
+	argv = args;
+	if (argv.size() < 2 || argv.size() > 10) return false;
 	auto count = ParseInteger(argv[1]);
 	if (!count.has_value()) return false;
 	/* A script may run this in the middle of a tick, when it is nobody's turn. */
@@ -1589,7 +1620,25 @@ static bool ConBuildRoutes(std::span<std::string_view> argv)
 		IConsolePrint(CC_ERROR, "This needs a company.");
 		return true;
 	}
-	ConsoleBuildRoutes(*count, argv.size() > 3 && argv[3] == "towns");
+	/* Between two industries, by their numbers. */
+	std::pair<TileIndex, TileIndex> places{INVALID_TILE, INVALID_TILE};
+	if (argv.size() > 9) {
+		auto get_tile = [](std::string_view arg) {
+			const Industry *ind = Industry::GetIfValid(static_cast<IndustryID>(ParseInteger(arg).value_or(0xFFFF)));
+			if (ind == nullptr) return INVALID_TILE;
+			for (TileIndex tile : ind->location) {
+				if (ind->TileBelongsToIndustry(tile)) return tile;
+			}
+			return INVALID_TILE;
+		};
+		places = {get_tile(argv[8]), get_tile(argv[9])};
+		if (places.first == INVALID_TILE || places.second == INVALID_TILE) return false;
+	}
+	if (argv.size() > 4 && argv[4] == "two") layout.tracks = RouteTracks::Two;
+	if (argv.size() > 4 && argv[4] == "passing") layout.tracks = RouteTracks::Passing;
+	if (argv.size() > 4 && argv[4] == "auto") layout.tracks = RouteTracks::Automatic;
+	if (argv.size() > 5) layout.trains = static_cast<uint8_t>(ParseInteger(argv[5]).value_or(0));
+	ConsoleBuildRoutes(*count, argv.size() > 3 && argv[3] == "towns", layout, argv.size() > 6 ? static_cast<uint8_t>(ParseInteger(argv[6]).value_or(0)) : 0, argv.size() > 7 ? static_cast<uint8_t>(ParseInteger(argv[7]).value_or(0)) : 0, places, argv.size() > 3 && argv[3] == "served");
 	if (_local_company != old_company) SetLocalCompany(old_company);
 	return true;
 }
@@ -1605,7 +1654,20 @@ static bool ConWhatIsWrong(std::span<std::string_view> argv)
 	/* For testing what the player sees of games that were made by a script. */
 	if (argv.size() > 2 && argv[2] == "play") {
 		auto company = ParseInteger(argv[1]);
-		if (!_networking && company.has_value() && Company::IsValidID(static_cast<CompanyID>(*company))) SetLocalCompany(static_cast<CompanyID>(*company));
+		if (!_networking && company.has_value() && Company::IsValidID(static_cast<CompanyID>(*company))) {
+			_current_company = _local_company;
+			SetLocalCompany(static_cast<CompanyID>(*company));
+		}
+		return true;
+	}
+	/* The same, but after the tick, for scripts that run in the middle of one. */
+	if (argv.size() > 2 && argv[2] == "join") {
+		static CompanyID wanted = CompanyID::Invalid();
+		static TimeoutTimer<TimerWindow> join = {std::chrono::milliseconds(1), []() {
+			if (!_networking && Company::IsValidID(wanted)) SetLocalCompany(wanted);
+		}};
+		if (auto company = ParseInteger(argv[1]); company.has_value()) wanted = static_cast<CompanyID>(*company);
+		join.Reset();
 		return true;
 	}
 	/* A script may run this in the middle of a tick, when it is nobody's turn. */

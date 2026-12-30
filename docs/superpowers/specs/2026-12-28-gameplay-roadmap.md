@@ -20,7 +20,7 @@ so public servers keep working. "Decided" is what Robert asked for; "proposed" i
 7. **Guided first game.** Decided: a tutorial. Proposed: after 1 to 6, so that it teaches the final way of playing.
 8. **Atmosphere.** Day and night, weather, riding along with a train.
 
-9. **Better lines: capacity.** Asked for by Robert on 2026-12-29, after trying *New route*; to be done later.
+9. **Better lines: capacity.** Brought forward by Robert on 2026-12-29, before all steps that are still open; see `2026-12-29-busy-routes-design.md`.
    - Decided: build better stations; double track with proper signals; let a new station extend, join or reuse an
      existing one; reuse existing track.
    - Decided: compute the expected throughput of each piece of track for this, and maybe show it in colour on the map.

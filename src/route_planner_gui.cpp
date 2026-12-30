@@ -42,7 +42,10 @@
 #include "safeguards.h"
 
 static constexpr uint8_t BAR_MAX = 100; ///< The right end of the bars.
-static RouteWeights _route_weights{BAR_MAX / 2, BAR_MAX / 2, BAR_MAX / 2}; ///< The last choice of the player.
+static RouteWeights _route_weights{BAR_MAX / 2, BAR_MAX / 2, BAR_MAX / 2, BAR_MAX / 2, BAR_MAX / 2}; ///< The last choice of the player.
+
+static RouteTracks _route_tracks = RouteTracks::Automatic; ///< The last choice of tracks.
+static RouteOptions _route_options; ///< The last choice of everything else.
 
 /** What the player has done so far; it outlives the window when the phone is turned. */
 struct RoutePlannerState {
@@ -62,6 +65,10 @@ struct RoutePlannerState {
 	std::vector<TileIndex> searched_pins; ///< What it is looking for.
 	std::vector<TileIndex> good_pins; ///< The last ones for which there was a line.
 	CargoType cargo = INVALID_CARGO; ///< The cargo the player has chosen, if any.
+	uint8_t wanted_trains = 0; ///< The number of trains the player has chosen, or 0.
+	bool full = false; ///< Whether there is no room for more trains.
+	EngineID engine = EngineID::Invalid(); ///< The engine the player has chosen, if any.
+	bool show_options = false; ///< Whether the other options are shown instead of the bars.
 	bool cannot_bend = false; ///< Whether there was no line through the last pins.
 };
 
@@ -74,6 +81,7 @@ static bool IsSideways()
 /** Window to plan and build a new railway line. */
 struct RoutePlannerWindow : Window, RoutePlannerState {
 	static constexpr std::chrono::milliseconds STEP_TIME{6}; ///< How long to search per frame; the game has to go on.
+	static constexpr std::chrono::milliseconds LONG_STEP_TIME{14}; ///< The same when the player is waiting for it.
 	static constexpr std::chrono::milliseconds PATIENCE{250}; ///< After this time a search that is out of date is given up.
 
 	std::vector<TrainPlan> choices; ///< What is in the open menu.
@@ -88,6 +96,7 @@ struct RoutePlannerWindow : Window, RoutePlannerState {
 		bool chosen = this->places[1] != INVALID_TILE;
 		this->GetWidget<NWidgetStacked>(chosen ? WID_RP_HELP_SEL : WID_RP_PLAN_SEL)->SetDisplayedPlane(SZSP_NONE);
 		this->GetWidget<NWidgetStacked>(WID_RP_ACTION_SEL)->SetDisplayedPlane(this->failed ? 1 : 0);
+		this->GetWidget<NWidgetStacked>(WID_RP_LEFT_SEL)->SetDisplayedPlane(this->show_options ? 1 : 0);
 		this->FinishInitNested(ROUTE_PLANNER_NUMBER);
 		if (chosen) {
 			this->UpdateMap();
@@ -120,6 +129,10 @@ struct RoutePlannerWindow : Window, RoutePlannerState {
 		this->GetWidget<NWidgetStacked>(WID_RP_HELP_SEL)->SetDisplayedPlane(plan ? SZSP_NONE : 0);
 		this->GetWidget<NWidgetStacked>(WID_RP_PLAN_SEL)->SetDisplayedPlane(plan ? 0 : SZSP_NONE);
 		this->ReInit();
+		/* The window with the plan is much larger; its buttons must not end up below the screen. */
+		this->SetDirty();
+		this->top = std::max(GetMainViewTop(), std::min(this->top, GetMainViewBottom() - this->height));
+		this->SetDirty();
 	}
 
 	/** Show the usual buttons, or what to do after a failure. */
@@ -138,6 +151,9 @@ struct RoutePlannerWindow : Window, RoutePlannerState {
 		this->good_pins.clear();
 		this->cannot_bend = false;
 		this->cargo = INVALID_CARGO;
+		this->wanted_trains = 0;
+		this->full = false;
+		this->engine = EngineID::Invalid();
 		this->plan.reset();
 		this->problem = STR_NULL;
 		this->searching = this->changed = false;
@@ -150,10 +166,17 @@ struct RoutePlannerWindow : Window, RoutePlannerState {
 	/** Look for a line between the places, with new information about the land. */
 	void Search()
 	{
-		this->planner.Start(this->places[0], this->places[1], _route_weights, this->GetPins());
+		this->planner.Start(this->places[0], this->places[1], _route_weights, this->GetPins(), this->GetLayout());
+		this->search_begin = std::chrono::steady_clock::now();
 		this->searching = true;
 		this->changed = false;
 		this->UpdateButtons();
+	}
+
+	/** Get the kind of line for the search. */
+	RouteLayout GetLayout() const
+	{
+		return {_route_tracks, _route_tracks == RouteTracks::One ? uint8_t{0} : this->wanted_trains, _route_options};
 	}
 
 	/** Get the pins for the search. */
@@ -170,7 +193,8 @@ struct RoutePlannerWindow : Window, RoutePlannerState {
 	{
 		if (!this->plan.has_value()) return std::nullopt;
 		const auto &pieces = this->plan->track.pieces;
-		for (size_t i = 0; i < pieces.size(); i++) {
+		/* The way back follows by itself. */
+		for (size_t i = 0; i < this->plan->track.first; i++) {
 			if (TileArea(TileIndex{pieces[i].cell}, TileIndex{pieces[i].end}).Contains(tile)) return i;
 		}
 		return std::nullopt;
@@ -185,6 +209,16 @@ struct RoutePlannerWindow : Window, RoutePlannerState {
 			if (!best.has_value() || DistanceManhattan(this->pins[i], tile) < DistanceManhattan(this->pins[*best], tile)) best = i;
 		}
 		return best;
+	}
+
+	/** Something about the line should be different now. */
+	void LineChanged()
+	{
+		this->changed = true;
+		this->full = false;
+		this->cannot_bend = false;
+		this->CloseChildWindows(WindowClass::DropdownMenu);
+		this->UpdateButtons();
 	}
 
 	/** The pins are different now. */
@@ -265,7 +299,14 @@ struct RoutePlannerWindow : Window, RoutePlannerState {
 				}
 			}
 			for (const PlannedStop *stop : {&this->train.from, &this->train.to}) {
-				for (uint i = 0; i < stop->length; i++) tiles[stop->axis == Axis::X ? TileAddXY(stop->tile, i, 0) : TileAddXY(stop->tile, 0, i)] = true;
+				if (stop->kind == PlannedStop::Kind::Head) {
+					for (const RailDesignTile &t : GetRailDesign(stop->design).tiles) {
+						TileIndex tile = TileAddXY(stop->design_tile, t.x, t.y);
+						tiles[tile] = t.platform || t.tracks.Count() != 1;
+						if (!tiles[tile]) tracks[tile] = *t.tracks.begin();
+					}
+				}
+				for (TileIndex tile : GetPlatformArea(*stop)) tiles[tile] = true;
 			}
 			tiles[this->train.depot.tile] = true;
 		} else if (this->places[0] != INVALID_TILE && this->places[1] == INVALID_TILE) {
@@ -283,17 +324,117 @@ struct RoutePlannerWindow : Window, RoutePlannerState {
 		this->SetWidgetLoweredState(WID_RP_FASTEST, only(w.fastest, w.shortest, w.cheapest));
 		this->SetWidgetLoweredState(WID_RP_CHEAPEST, only(w.cheapest, w.shortest, w.fastest));
 
+		this->SetWidgetLoweredState(WID_RP_OPTIONS, this->show_options);
+
 		bool busy = this->building || this->failed;
+		/* Some do not matter for the line. */
+		this->SetWidgetsDisabledState(busy || _route_tracks == RouteTracks::One || _route_tracks == RouteTracks::Passing, WID_RP_OPTION_SIGNALS, WID_RP_OPTION_PLATFORMS);
+		this->SetWidgetDisabledState(WID_RP_OPTION_PASSING, busy || _route_tracks == RouteTracks::One || _route_tracks == RouteTracks::Two);
+		this->SetWidgetsDisabledState(busy || _route_weights.reuse == 0, WID_RP_OPTION_STATIONS, WID_RP_OPTION_CROSSINGS, WID_RP_OPTION_DEPOT);
+		this->SetWidgetDisabledState(WID_RP_OPTIONS_RESET, busy || _route_options == RouteOptions{});
 		bool ready = this->plan.has_value() && !busy;
-		this->SetWidgetsDisabledState(busy, WID_RP_SHORTEST, WID_RP_FASTEST, WID_RP_CHEAPEST, WID_RP_RESTART);
+		this->SetWidgetsDisabledState(busy, WID_RP_SHORTEST, WID_RP_FASTEST, WID_RP_CHEAPEST, WID_RP_RESTART, WID_RP_TRACKS);
 		/* While searching the trains belong to another line already. */
 		bool can_change = ready && !this->searching && !this->changed && !this->moved_pin.has_value();
 		this->SetWidgetDisabledState(WID_RP_CARGO_CHANGE, !can_change || this->plan->trains.size() < 2);
 		this->SetWidgetDisabledState(WID_RP_ENGINE_CHANGE, !can_change);
 		this->SetWidgetDisabledState(WID_RP_LESS, !can_change || this->train.wagons <= 1);
 		this->SetWidgetDisabledState(WID_RP_MORE, !can_change || this->train.wagons >= this->train.max_wagons);
+		/* These can be touched several times quickly. */
+		uint8_t trains = this->wanted_trains > 0 ? this->wanted_trains : this->train.trains;
+		bool can_count = ready && _route_tracks != RouteTracks::One;
+		this->SetWidgetDisabledState(WID_RP_TRAINS_LESS, !can_count || trains <= 1);
+		this->SetWidgetDisabledState(WID_RP_TRAINS_MORE, !can_count || this->full || trains >= 99);
 		this->SetWidgetDisabledState(WID_RP_BUILD, !can_change);
 		this->SetDirty();
+	}
+
+	/** What can be chosen for an option. */
+	struct OptionChoice {
+		uint8_t value; ///< Its value in #RouteOptions.
+		std::string text; ///< What the player sees.
+	};
+
+	/** Get the value of an option. */
+	static uint8_t GetOption(const RouteOptions &options, WidgetID widget)
+	{
+		switch (widget) {
+			case WID_RP_OPTION_PASSING: return options.passing;
+			case WID_RP_OPTION_SIGNALS: return options.signals;
+			case WID_RP_OPTION_PLATFORMS: return options.platforms;
+			case WID_RP_OPTION_STATIONS: return to_underlying(options.stations);
+			case WID_RP_OPTION_CROSSINGS: return to_underlying(options.crossings);
+			case WID_RP_OPTION_DEPOT: return to_underlying(options.depot);
+			default: NOT_REACHED();
+		}
+	}
+
+	/** Change an option. */
+	static void SetOption(WidgetID widget, uint8_t value)
+	{
+		switch (widget) {
+			case WID_RP_OPTION_PASSING: _route_options.passing = value; break;
+			case WID_RP_OPTION_SIGNALS: _route_options.signals = value; break;
+			case WID_RP_OPTION_PLATFORMS: _route_options.platforms = value; break;
+			case WID_RP_OPTION_STATIONS: _route_options.stations = static_cast<RouteStations>(value); break;
+			case WID_RP_OPTION_CROSSINGS: _route_options.crossings = static_cast<RouteCrossings>(value); break;
+			case WID_RP_OPTION_DEPOT: _route_options.depot = static_cast<RouteDepot>(value); break;
+			default: NOT_REACHED();
+		}
+	}
+
+	/** Get everything that can be chosen for an option, the default first. */
+	std::vector<OptionChoice> GetOptionChoices(WidgetID widget) const
+	{
+		std::vector<OptionChoice> result;
+		bool two = this->plan.has_value() && this->plan->tracks == RouteTracks::Two;
+		switch (widget) {
+			case WID_RP_OPTION_PASSING: {
+				uint8_t now = this->plan.has_value() ? this->plan->passing : 0;
+				result.emplace_back(0, now > 0 && _route_options.passing == 0 ? GetString(STR_ROUTE_PLANNER_PASSING_AUTOMATIC_NOW, now) : GetString(STR_ROUTE_PLANNER_PASSING_AUTOMATIC));
+				for (uint8_t number = 1; number <= RoutePlanner::MAX_PASSING; number++) result.emplace_back(number, GetString(STR_ROUTE_PLANNER_PASSING, number));
+				break;
+			}
+
+			case WID_RP_OPTION_SIGNALS:
+				result.emplace_back(0, two ? GetString(STR_ROUTE_PLANNER_SIGNALS_AUTOMATIC_NOW, std::max(this->train.from.length, this->train.to.length)) : GetString(STR_ROUTE_PLANNER_SIGNALS_AUTOMATIC));
+				for (uint8_t tiles : {2, 3, 4, 5, 6, 8, 10, 15, 20}) result.emplace_back(tiles, GetString(STR_ROUTE_PLANNER_SIGNALS, tiles));
+				break;
+
+			case WID_RP_OPTION_PLATFORMS: {
+				/* Only a new station says something about this. */
+				uint8_t now = 0;
+				for (const PlannedStop *stop : {&this->train.from, &this->train.to}) {
+					if (two && stop->kind == PlannedStop::Kind::Head) now = std::max(now, stop->tracks);
+				}
+				result.emplace_back(0, now > 0 && _route_options.platforms == 0 ? GetString(STR_ROUTE_PLANNER_PLATFORMS_AUTOMATIC_NOW, now) : GetString(STR_ROUTE_PLANNER_PLATFORMS_AUTOMATIC));
+				for (uint8_t number = 2; number <= RoutePlanner::MAX_HEAD_TRACKS; number++) result.emplace_back(number, GetString(STR_ROUTE_PLANNER_PLATFORMS, number));
+				break;
+			}
+
+			case WID_RP_OPTION_STATIONS:
+				for (RouteStations s : {RouteStations::Existing, RouteStations::Extend, RouteStations::New}) result.emplace_back(to_underlying(s), GetString(STR_ROUTE_PLANNER_STATIONS_EXISTING + to_underlying(s)));
+				break;
+
+			case WID_RP_OPTION_CROSSINGS:
+				for (RouteCrossings c : {RouteCrossings::Automatic, RouteCrossings::Apart}) result.emplace_back(to_underlying(c), GetString(STR_ROUTE_PLANNER_CROSSINGS_AUTOMATIC + to_underlying(c)));
+				break;
+
+			case WID_RP_OPTION_DEPOT:
+				for (RouteDepot d : {RouteDepot::Automatic, RouteDepot::New, RouteDepot::Existing}) result.emplace_back(to_underlying(d), GetString(STR_ROUTE_PLANNER_DEPOT_AUTOMATIC + to_underlying(d)));
+				break;
+
+			default: NOT_REACHED();
+		}
+		return result;
+	}
+
+	/** Get how many options are not the default. */
+	static uint CountChangedOptions()
+	{
+		uint count = 0;
+		for (WidgetID widget = WID_RP_OPTION_PASSING; widget <= WID_RP_OPTION_DEPOT; widget++) count += GetOption(_route_options, widget) != GetOption({}, widget) ? 1 : 0;
+		return count;
 	}
 
 	/** Get the bar that belongs to a widget. */
@@ -303,6 +444,8 @@ struct RoutePlannerWindow : Window, RoutePlannerState {
 			case WID_RP_BAR_SHORT: return _route_weights.shortest;
 			case WID_RP_BAR_FAST: return _route_weights.fastest;
 			case WID_RP_BAR_CHEAP: return _route_weights.cheapest;
+			case WID_RP_BAR_REUSE: return _route_weights.reuse;
+			case WID_RP_BAR_ROOM: return _route_weights.room;
 			default: NOT_REACHED();
 		}
 	}
@@ -315,12 +458,12 @@ struct RoutePlannerWindow : Window, RoutePlannerState {
 				size.height = 2 * GetCharacterHeight(FontSize::Normal) + padding.height;
 				break;
 
-			case WID_RP_BAR_SHORT: case WID_RP_BAR_FAST: case WID_RP_BAR_CHEAP:
+			case WID_RP_BAR_SHORT: case WID_RP_BAR_FAST: case WID_RP_BAR_CHEAP: case WID_RP_BAR_REUSE: case WID_RP_BAR_ROOM:
 				size.width = std::max<uint>(size.width, ScaleGUITrad(this->sideways ? 100 : 150));
 				size.height = std::max(size.height, TouchDp(32));
 				break;
 
-			case WID_RP_TITLE: case WID_RP_ENGINE: case WID_RP_WAGONS:
+			case WID_RP_TITLE: case WID_RP_ENGINE: case WID_RP_WAGONS: case WID_RP_TRAINS:
 				/* Names can be long; do not let them decide about the size of the window. */
 				size.width = ScaleGUITrad(150);
 				size.height = GetCharacterHeight(FontSize::Normal) + padding.height;
@@ -331,11 +474,26 @@ struct RoutePlannerWindow : Window, RoutePlannerState {
 				size.height = 3 * GetCharacterHeight(FontSize::Normal) + padding.height;
 				break;
 
-			case WID_RP_LESS: case WID_RP_MORE:
+			case WID_RP_OPTION_PASSING: case WID_RP_OPTION_SIGNALS: case WID_RP_OPTION_PLATFORMS: case WID_RP_OPTION_STATIONS: case WID_RP_OPTION_CROSSINGS: case WID_RP_OPTION_DEPOT:
+				for (const OptionChoice &choice : this->GetOptionChoices(widget)) size.width = std::max(size.width, GetStringBoundingBox(choice.text).width + padding.width);
+				size.height = std::max(size.height, TouchDp(36));
+				break;
+
+			case WID_RP_OPTIONS:
+				size.width = std::max(size.width, GetStringBoundingBox(GetString(STR_ROUTE_PLANNER_OPTIONS_CHANGED, 6)).width + padding.width);
+				size.height = std::max(size.height, TouchDp(36));
+				break;
+
+			case WID_RP_TRACKS:
+				for (StringID str = STR_ROUTE_PLANNER_TRACKS_ONE; str <= STR_ROUTE_PLANNER_TRACKS_AUTOMATIC_TWO; str++) size.width = std::max(size.width, GetStringBoundingBox(GetString(str)).width + padding.width);
+				size.height = std::max(size.height, TouchDp(36));
+				break;
+
+			case WID_RP_LESS: case WID_RP_MORE: case WID_RP_TRAINS_LESS: case WID_RP_TRAINS_MORE:
 				size = maxdim(size, {TouchDp(44), TouchDp(36)});
 				break;
 
-			case WID_RP_SHORTEST: case WID_RP_FASTEST: case WID_RP_CHEAPEST: case WID_RP_CARGO_CHANGE: case WID_RP_ENGINE_CHANGE:
+			case WID_RP_SHORTEST: case WID_RP_FASTEST: case WID_RP_CHEAPEST: case WID_RP_CARGO_CHANGE: case WID_RP_ENGINE_CHANGE: case WID_RP_OPTIONS_RESET:
 				size.height = std::max(size.height, TouchDp(36));
 				break;
 
@@ -349,19 +507,38 @@ struct RoutePlannerWindow : Window, RoutePlannerState {
 	{
 		const TrainPlan &p = this->train;
 		switch (widget) {
-			case WID_RP_TITLE: case WID_RP_ENGINE: case WID_RP_WAGONS: case WID_RP_TOTAL: case WID_RP_YEARLY:
+			case WID_RP_TITLE: case WID_RP_ENGINE: case WID_RP_WAGONS: case WID_RP_TRAINS: case WID_RP_TOTAL: case WID_RP_YEARLY:
 				if (!this->plan.has_value()) return {};
 				break;
+			case WID_RP_TRACKS:
+				if (_route_tracks != RouteTracks::Automatic) return GetString(STR_ROUTE_PLANNER_TRACKS_ONE + to_underlying(_route_tracks));
+				return this->plan.has_value() ? GetString(STR_ROUTE_PLANNER_TRACKS_AUTOMATIC_ONE + to_underlying(this->plan->tracks)) : GetString(STR_ROUTE_PLANNER_TRACKS_AUTOMATIC);
+			case WID_RP_OPTIONS:
+				if (this->show_options) return GetString(STR_ROUTE_PLANNER_OPTIONS_BACK);
+				if (uint changed = CountChangedOptions(); changed > 0) return GetString(STR_ROUTE_PLANNER_OPTIONS_CHANGED, changed);
+				return GetString(STR_ROUTE_PLANNER_OPTIONS);
+			case WID_RP_OPTION_PASSING: case WID_RP_OPTION_SIGNALS: case WID_RP_OPTION_PLATFORMS: case WID_RP_OPTION_STATIONS: case WID_RP_OPTION_CROSSINGS: case WID_RP_OPTION_DEPOT: {
+				std::vector<OptionChoice> options = this->GetOptionChoices(widget);
+				auto it = std::ranges::find(options, GetOption(_route_options, widget), &OptionChoice::value);
+				return it != options.end() ? it->text : std::string{};
+			}
 			default: return this->Window::GetWidgetString(widget, stringid);
 		}
 		switch (widget) {
 			case WID_RP_TITLE: return GetString(p.both_ways ? STR_TRAIN_PLANNER_ITEM_BOTH_WAYS : STR_TRAIN_PLANNER_ITEM_ONE_WAY, CargoSpec::Get(p.cargo)->name, GetPlannedStopName(p.from), GetPlannedStopName(p.to));
 			case WID_RP_ENGINE: return GetString(STR_TRAIN_PLANNER_ENGINE, p.engine);
 			case WID_RP_WAGONS: return GetString(STR_TRAIN_PLANNER_WAGONS, p.wagons, p.wagon);
+			case WID_RP_TRAINS: return GetString(STR_ROUTE_PLANNER_TRAINS, this->wanted_trains > 0 && _route_tracks != RouteTracks::One ? this->wanted_trains : p.trains, p.max_trains);
 			case WID_RP_TOTAL: return GetString(p.price > GetAvailableMoney(_local_company) ? STR_ROUTE_PLANNER_TOTAL_TOO_EXPENSIVE : STR_TRAIN_PLANNER_TOTAL, p.price);
 			case WID_RP_YEARLY: return p.yearly < 0 ? GetString(STR_ROUTE_PLANNER_LOSS, -p.yearly) : GetString(STR_TRAIN_PLANNER_YEARLY, p.yearly);
 			default: NOT_REACHED();
 		}
+	}
+
+	/** Whether a search takes so long that the player should know about it. */
+	bool IsWaiting() const
+	{
+		return this->searching && !this->moved_pin.has_value() && std::chrono::steady_clock::now() - this->search_begin > PATIENCE;
 	}
 
 	/** Get what to tell about the line. */
@@ -374,8 +551,12 @@ struct RoutePlannerWindow : Window, RoutePlannerState {
 		std::string extra;
 		if (auto bridges = count(RoutePieceKind::Bridge); bridges > 0) extra += GetString(STR_ROUTE_PLANNER_LINE_BRIDGES, bridges);
 		if (auto tunnels = count(RoutePieceKind::Tunnel); tunnels > 0) extra += GetString(STR_ROUTE_PLANNER_LINE_TUNNELS, tunnels);
+		/* Only the way there, like the length. */
+		auto there = std::span(this->plan->track.pieces).first(std::min(this->plan->track.first, this->plan->track.pieces.size()));
+		auto reused = std::ranges::count(there, true, &RoutePiece::reused);
+		if (reused > 0 || this->train.to.kind == PlannedStop::Kind::Existing || this->train.from.kind == PlannedStop::Kind::Existing) extra += GetString(STR_ROUTE_PLANNER_LINE_REUSED, reused);
 		return GetString(STR_ROUTE_PLANNER_LINE, this->plan->length / 100, extra, std::max<uint>(1, this->train.ticks / Ticks::DAY_TICKS)) + "\n" +
-			GetString(this->cannot_bend ? STR_ROUTE_PLANNER_CANNOT_BEND : this->pins.empty() ? STR_ROUTE_PLANNER_BEND : STR_ROUTE_PLANNER_BENT);
+			GetString(this->IsWaiting() ? STR_ROUTE_PLANNER_SEARCHING : this->cannot_bend ? STR_ROUTE_PLANNER_CANNOT_BEND : this->plan->busy > RoutePlan::BUSY ? STR_ROUTE_PLANNER_OFTEN_WAIT : reused == 0 && this->planner.IsOwnTrackBusy() ? STR_ROUTE_PLANNER_OWN_BUSY : this->pins.empty() ? STR_ROUTE_PLANNER_BEND : STR_ROUTE_PLANNER_BENT);
 	}
 
 	void DrawWidget(const Rect &r, WidgetID widget) const override
@@ -389,7 +570,7 @@ struct RoutePlannerWindow : Window, RoutePlannerState {
 				DrawStringMultiLine(r, this->GetDetails());
 				break;
 
-			case WID_RP_BAR_SHORT: case WID_RP_BAR_FAST: case WID_RP_BAR_CHEAP:
+			case WID_RP_BAR_SHORT: case WID_RP_BAR_FAST: case WID_RP_BAR_CHEAP: case WID_RP_BAR_REUSE: case WID_RP_BAR_ROOM:
 				DrawSliderWidget(r, Colours::Grey, Colours::Grey, TextColour::Black, 0, BAR_MAX, 0, GetBar(widget), nullptr);
 				break;
 		}
@@ -400,18 +581,53 @@ struct RoutePlannerWindow : Window, RoutePlannerState {
 		switch (widget) {
 			case WID_RP_SHORTEST: case WID_RP_FASTEST: case WID_RP_CHEAPEST:
 				SndClickBeep();
-				_route_weights = {0, 0, 0};
+				_route_weights = {0, 0, 0, _route_weights.reuse, _route_weights.room};
 				GetBar(widget - WID_RP_SHORTEST + WID_RP_BAR_SHORT) = BAR_MAX;
-				this->cannot_bend = false;
-				this->changed = true;
+				this->LineChanged();
+				break;
+
+			case WID_RP_TRACKS: {
+				DropDownList list;
+				for (RouteTracks t : {RouteTracks::Automatic, RouteTracks::One, RouteTracks::Passing, RouteTracks::Two}) {
+					list.push_back(MakeDropDownListStringItem(GetString(STR_ROUTE_PLANNER_TRACKS_ONE + to_underlying(t)), to_underlying(t)));
+				}
+				ShowDropDownList(this, std::move(list), to_underlying(_route_tracks), widget);
+				break;
+			}
+
+			case WID_RP_OPTIONS:
+				SndClickBeep();
+				this->show_options = !this->show_options;
+				this->CloseChildWindows(WindowClass::DropdownMenu);
+				this->GetWidget<NWidgetStacked>(WID_RP_LEFT_SEL)->SetDisplayedPlane(this->show_options ? 1 : 0);
 				this->UpdateButtons();
 				break;
 
-			case WID_RP_BAR_SHORT: case WID_RP_BAR_FAST: case WID_RP_BAR_CHEAP:
+			case WID_RP_OPTIONS_RESET:
+				SndClickBeep();
+				_route_options = {};
+				this->LineChanged();
+				break;
+
+			case WID_RP_OPTION_PASSING: case WID_RP_OPTION_SIGNALS: case WID_RP_OPTION_PLATFORMS: case WID_RP_OPTION_STATIONS: case WID_RP_OPTION_CROSSINGS: case WID_RP_OPTION_DEPOT: {
+				DropDownList list;
+				for (OptionChoice &choice : this->GetOptionChoices(widget)) list.push_back(MakeDropDownListStringItem(std::move(choice.text), choice.value));
+				ShowDropDownList(this, std::move(list), GetOption(_route_options, widget), widget);
+				break;
+			}
+
+			case WID_RP_TRAINS_LESS: case WID_RP_TRAINS_MORE: {
+				SndClickBeep();
+				uint8_t trains = this->wanted_trains > 0 ? this->wanted_trains : this->train.trains;
+				this->wanted_trains = widget == WID_RP_TRAINS_MORE ? trains + 1 : trains - 1;
+				this->LineChanged();
+				break;
+			}
+
+			case WID_RP_BAR_SHORT: case WID_RP_BAR_FAST: case WID_RP_BAR_CHEAP: case WID_RP_BAR_REUSE: case WID_RP_BAR_ROOM:
 				if (this->building || this->failed) break;
 				if (ClickSliderWidget(this->GetWidget<NWidgetBase>(widget)->GetCurrentRect(), pt, 0, BAR_MAX, 0, GetBar(widget))) {
-					this->changed = true;
-					this->UpdateButtons();
+					this->LineChanged();
 				}
 				if (click_count > 0) this->mouse_capture_widget = widget;
 				break;
@@ -490,10 +706,24 @@ struct RoutePlannerWindow : Window, RoutePlannerState {
 
 	void OnDropdownSelect(WidgetID widget, int index, [[maybe_unused]] int click_result) override
 	{
+		if (IsInsideMM(widget, WID_RP_OPTION_PASSING, WID_RP_OPTION_DEPOT + 1)) {
+			if (this->building || this->failed || index < 0 || GetOption(_route_options, widget) == index) return;
+			SetOption(widget, static_cast<uint8_t>(index));
+			this->LineChanged();
+			return;
+		}
+		if (widget == WID_RP_TRACKS) {
+			if (this->building || this->failed || index < 0 || to_underlying(_route_tracks) == index) return;
+			_route_tracks = static_cast<RouteTracks>(index);
+			this->wanted_trains = 0;
+			this->LineChanged();
+			return;
+		}
 		/* The line may be another one by now. */
 		if (this->searching || this->changed || this->building || !IsInsideMM(index, 0, static_cast<int>(this->choices.size()))) return;
 		this->train = this->choices[index];
 		if (widget == WID_RP_CARGO_CHANGE) this->cargo = this->train.cargo;
+		if (widget == WID_RP_ENGINE_CHANGE) this->engine = this->train.engine;
 		this->UpdateMap();
 		this->UpdateButtons();
 	}
@@ -529,13 +759,14 @@ struct RoutePlannerWindow : Window, RoutePlannerState {
 			return;
 		}
 
-		this->planner.Start(this->places[0], this->places[1], _route_weights);
+		this->planner.Start(this->places[0], this->places[1], _route_weights, {}, this->GetLayout());
 		if (StringID reason = this->planner.GetProblem(); reason == STR_ROUTE_PLANNER_SAME_PLACE || reason == STR_ROUTE_PLANNER_NO_CARGO) {
 			this->problem = reason;
 			this->places[1] = INVALID_TILE;
 			this->SetDirty();
 			return;
 		}
+		this->search_begin = std::chrono::steady_clock::now();
 		this->searching = true;
 		ResetObjectToPlace();
 		this->ShowPlan(true);
@@ -582,11 +813,15 @@ struct RoutePlannerWindow : Window, RoutePlannerState {
 		bool give_up = this->searching && this->changed && std::chrono::steady_clock::now() - this->search_begin > PATIENCE;
 		if (this->changed && (!this->searching || give_up)) {
 			this->search_begin = std::chrono::steady_clock::now();
-			this->planner.Change(_route_weights, this->GetPins());
+			this->planner.Change(_route_weights, this->GetPins(), this->GetLayout());
 			this->changed = false;
 			this->searching = true;
 		}
-		if (!this->searching || !this->planner.Step(STEP_TIME)) return;
+		if (!this->searching) return;
+		if (!this->planner.Step(this->IsWaiting() ? LONG_STEP_TIME : STEP_TIME)) {
+			if (this->IsWaiting()) this->SetWidgetDirty(WID_RP_DETAILS);
+			return;
+		}
 
 		this->searching = false;
 		if (!this->planner.GetPlan().has_value() && !this->searched_pins.empty()) {
@@ -604,6 +839,14 @@ struct RoutePlannerWindow : Window, RoutePlannerState {
 		if (this->plan.has_value()) {
 			auto it = std::ranges::find(this->plan->trains, this->cargo, &TrainPlan::cargo);
 			this->train = it != this->plan->trains.end() ? *it : this->plan->trains.front();
+			if (this->engine != EngineID::Invalid() && this->engine != this->train.engine) {
+				std::vector<TrainPlan> others = this->planner.GetTrains().GetAlternatives(this->train, PlanPart::Engine);
+				if (auto other = std::ranges::find(others, this->engine, &TrainPlan::engine); other != others.end()) this->train = *other;
+			}
+			if (this->wanted_trains > this->train.trains && !this->changed) {
+				this->wanted_trains = this->train.trains;
+				this->full = true;
+			}
 		}
 		this->CloseChildWindows(WindowClass::DropdownMenu);
 		this->UpdateMap();
@@ -613,6 +856,8 @@ struct RoutePlannerWindow : Window, RoutePlannerState {
 
 static constexpr std::initializer_list<NWidgetPart> _nested_route_planner_bars = {
 	NWidget(NWID_VERTICAL),
+		NWidget(NWID_SELECTION, Colours::Invalid, WID_RP_LEFT_SEL),
+		NWidget(NWID_VERTICAL),
 		NWidget(NWID_HORIZONTAL, NWidContainerFlag::EqualSize),
 			NWidget(WWT_TEXTBTN, Colours::Grey, WID_RP_SHORTEST), SetFill(1, 0), SetStringTip(STR_ROUTE_PLANNER_SHORTEST, STR_ROUTE_PLANNER_SHORTEST_TOOLTIP),
 			NWidget(WWT_TEXTBTN, Colours::Grey, WID_RP_FASTEST), SetFill(1, 0), SetStringTip(STR_ROUTE_PLANNER_FASTEST, STR_ROUTE_PLANNER_FASTEST_TOOLTIP),
@@ -625,16 +870,38 @@ static constexpr std::initializer_list<NWidgetPart> _nested_route_planner_bars =
 						NWidget(WWT_TEXT, Colours::Invalid), SetFill(0, 1), SetStringTip(STR_ROUTE_PLANNER_BAR_SHORT),
 						NWidget(WWT_TEXT, Colours::Invalid), SetFill(0, 1), SetStringTip(STR_ROUTE_PLANNER_BAR_FAST),
 						NWidget(WWT_TEXT, Colours::Invalid), SetFill(0, 1), SetStringTip(STR_ROUTE_PLANNER_BAR_CHEAP),
+						NWidget(WWT_TEXT, Colours::Invalid), SetFill(0, 1), SetStringTip(STR_ROUTE_PLANNER_BAR_REUSE),
+						NWidget(WWT_TEXT, Colours::Invalid), SetFill(0, 1), SetStringTip(STR_ROUTE_PLANNER_BAR_ROOM),
 					EndContainer(),
 					NWidget(NWID_VERTICAL, NWidContainerFlag::EqualSize),
 						NWidget(WWT_EMPTY, Colours::Invalid, WID_RP_BAR_SHORT), SetFill(1, 0), SetToolTip(STR_ROUTE_PLANNER_BAR_TOOLTIP),
 						NWidget(WWT_EMPTY, Colours::Invalid, WID_RP_BAR_FAST), SetFill(1, 0), SetToolTip(STR_ROUTE_PLANNER_BAR_TOOLTIP),
 						NWidget(WWT_EMPTY, Colours::Invalid, WID_RP_BAR_CHEAP), SetFill(1, 0), SetToolTip(STR_ROUTE_PLANNER_BAR_TOOLTIP),
+						NWidget(WWT_EMPTY, Colours::Invalid, WID_RP_BAR_REUSE), SetFill(1, 0), SetToolTip(STR_ROUTE_PLANNER_BAR_REUSE_TOOLTIP),
+						NWidget(WWT_EMPTY, Colours::Invalid, WID_RP_BAR_ROOM), SetFill(1, 0), SetToolTip(STR_ROUTE_PLANNER_BAR_ROOM_TOOLTIP),
 					EndContainer(),
 				EndContainer(),
 				NWidget(NWID_SPACER), SetFill(1, 1),
 			EndContainer(),
 		EndContainer(),
+		EndContainer(),
+		NWidget(WWT_PANEL, Colours::Grey), SetFill(1, 1),
+			NWidget(NWID_VERTICAL), SetPadding(WidgetDimensions::unscaled.picker),
+				NWidget(WWT_DROPDOWN, Colours::Grey, WID_RP_OPTION_PASSING), SetFill(1, 0), SetToolTip(STR_ROUTE_PLANNER_PASSING_TOOLTIP),
+				NWidget(WWT_DROPDOWN, Colours::Grey, WID_RP_OPTION_SIGNALS), SetFill(1, 0), SetToolTip(STR_ROUTE_PLANNER_SIGNALS_TOOLTIP),
+				NWidget(WWT_DROPDOWN, Colours::Grey, WID_RP_OPTION_PLATFORMS), SetFill(1, 0), SetToolTip(STR_ROUTE_PLANNER_PLATFORMS_TOOLTIP),
+				NWidget(WWT_DROPDOWN, Colours::Grey, WID_RP_OPTION_STATIONS), SetFill(1, 0), SetToolTip(STR_ROUTE_PLANNER_STATIONS_TOOLTIP),
+				NWidget(WWT_DROPDOWN, Colours::Grey, WID_RP_OPTION_CROSSINGS), SetFill(1, 0), SetToolTip(STR_ROUTE_PLANNER_CROSSINGS_TOOLTIP),
+				NWidget(WWT_DROPDOWN, Colours::Grey, WID_RP_OPTION_DEPOT), SetFill(1, 0), SetToolTip(STR_ROUTE_PLANNER_DEPOT_TOOLTIP),
+				NWidget(NWID_SPACER), SetFill(1, 1),
+				NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RP_OPTIONS_RESET), SetFill(1, 0), SetStringTip(STR_ROUTE_PLANNER_OPTIONS_RESET, STR_ROUTE_PLANNER_OPTIONS_RESET_TOOLTIP),
+			EndContainer(),
+		EndContainer(),
+		EndContainer(),
+		NWidget(NWID_HORIZONTAL, NWidContainerFlag::EqualSize),
+			NWidget(WWT_DROPDOWN, Colours::Grey, WID_RP_TRACKS), SetFill(1, 0), SetToolTip(STR_ROUTE_PLANNER_TRACKS_TOOLTIP),
+		EndContainer(),
+		NWidget(WWT_TEXTBTN, Colours::Grey, WID_RP_OPTIONS), SetFill(1, 0), SetToolTip(STR_ROUTE_PLANNER_OPTIONS_TOOLTIP),
 	EndContainer(),
 };
 
@@ -655,9 +922,15 @@ static constexpr std::initializer_list<NWidgetPart> _nested_route_planner_train 
 					NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RP_LESS), SetStringTip(STR_TRAIN_PLANNER_LESS, STR_TRAIN_PLANNER_LESS_TOOLTIP),
 					NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RP_MORE), SetStringTip(STR_TRAIN_PLANNER_MORE, STR_TRAIN_PLANNER_MORE_TOOLTIP),
 				EndContainer(),
+				NWidget(NWID_HORIZONTAL),
+					NWidget(WWT_TEXT, Colours::Invalid, WID_RP_TRAINS), SetFill(1, 1),
+					NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RP_TRAINS_LESS), SetStringTip(STR_TRAIN_PLANNER_LESS, STR_ROUTE_PLANNER_TRAINS_LESS_TOOLTIP),
+					NWidget(WWT_PUSHTXTBTN, Colours::Grey, WID_RP_TRAINS_MORE), SetStringTip(STR_TRAIN_PLANNER_MORE, STR_ROUTE_PLANNER_TRAINS_MORE_TOOLTIP),
+				EndContainer(),
 				NWidget(WWT_EMPTY, Colours::Invalid, WID_RP_DETAILS), SetFill(1, 0),
 				NWidget(WWT_TEXT, Colours::Invalid, WID_RP_TOTAL), SetFill(1, 0),
 				NWidget(WWT_TEXT, Colours::Invalid, WID_RP_YEARLY), SetFill(1, 0),
+				NWidget(NWID_SPACER), SetFill(1, 1),
 			EndContainer(),
 		EndContainer(),
 		NWidget(NWID_SELECTION, Colours::Invalid, WID_RP_ACTION_SEL),
