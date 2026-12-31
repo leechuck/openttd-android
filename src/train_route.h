@@ -19,6 +19,7 @@
 #include "vehicle_type.h"
 
 struct Train;
+struct TrackNode;
 
 /** A place where a train goes. */
 struct RouteStop {
@@ -37,6 +38,7 @@ struct TrainRoute {
 
 std::vector<RouteStop> GetRouteStops(const Train *v);
 std::vector<TileIndex> GetRouteWay(const Train *v);
+std::vector<std::vector<TrackNode>> GetRouteLegs(const Train *v);
 std::vector<TrainRoute> GetTrainRoutes(CompanyID company);
 
 bool GoToStop(const Train *v, const RouteStop &stop, bool test);

@@ -591,6 +591,32 @@ STR_TROUBLE_REPORT                                              :{BLACK}Report
 STR_TROUBLE_TRAIN                                               :{BLACK}Open train
 STR_TROUBLE_OPEN_TOOLTIP                                        :{BLACK}Open the window where you can change something
 
+STR_FIRST_GAME_TITLE                                            :First game: {NUM} of {NUM}
+STR_FIRST_GAME_SKIP                                             :Skip
+STR_FIRST_GAME_DONE                                             :Done
+STR_FIRST_GAME_MISSING                                          :{WHITE}The map for the first game is missing
+STR_FIRST_GAME_PIN_MINE                                         :{WHITE}Coal Mine
+STR_FIRST_GAME_PIN_PLANT                                        :{WHITE}Power Plant
+STR_FIRST_GAME_PIN_TOWN                                         :{WHITE}{TOWN}
+STR_FIRST_GAME_LOOK                                             :This is your land. You earn money by carrying things to where they are needed. Look around: move the map with one finger, and zoom and turn it with two
+STR_FIRST_GAME_LOOK_MOUSE                                       :This is your land. You earn money by carrying things to where they are needed. Look around: drag the map with the right mouse button, and zoom with the wheel
+STR_FIRST_GAME_MENU                                             :The mine digs coal, and the power plant burns it. Bring it there by train! Open {YELLOW}Build{WHITE}
+STR_FIRST_GAME_ROUTE                                            :Choose {YELLOW}New route{WHITE}. It plans a whole railway line for you
+STR_FIRST_GAME_FROM                                             :Touch the coal mine. It has a pin
+STR_FIRST_GAME_TO                                               :Now touch the power plant. It has a pin as well
+STR_FIRST_GAME_PLAN                                             :This is your line, with what it costs and earns. Move the bars if you like: the line follows. Then touch {YELLOW}Build{WHITE}
+STR_FIRST_GAME_MONEY                                            :This line costs more than you have. Touch {YELLOW}Other places{WHITE}, and choose places that are closer together
+STR_FIRST_GAME_WORK                                             :Track, stations, a depot and a train: all of it is being built now
+STR_FIRST_GAME_EARN                                             :Your train fetches coal now. You are paid when it arrives. If that takes too long, touch the two arrows at the top: time goes faster then
+STR_FIRST_GAME_EARN_FAST                                        :Your train fetches coal now. You are paid when it arrives. Time goes fast; touch the two arrows again when you want it to be normal
+STR_FIRST_GAME_SECOND_MENU                                      :Your first money! Now a line for passengers, between {TOWN} and {TOWN}. Open {YELLOW}Build{WHITE} again
+STR_FIRST_GAME_SECOND_MENU_SKIPPED                              :Now a line for passengers, between {TOWN} and {TOWN}. Open {YELLOW}Build{WHITE}
+STR_FIRST_GAME_SECOND_FROM                                      :Touch a house in {YELLOW}{TOWN}{WHITE}
+STR_FIRST_GAME_SECOND_TO                                        :Now touch a house in {YELLOW}{TOWN}{WHITE}
+STR_FIRST_GAME_SECOND_PLAN                                      :People travel in both directions, so the train is never empty. Touch {YELLOW}Build{WHITE} when you like the plan
+STR_FIRST_GAME_TIPS                                             :Well done! Touch {YELLOW}Tips{WHITE} whenever you do not know what to do: it says what could be better. And if a red mark is on a train, touch it to see what is wrong
+STR_FIRST_GAME_END                                              :That is all you need. Connect more mines and towns, and add trains where cargo is waiting. This map is yours now; for another one, choose {YELLOW}New Game{WHITE} in the main menu
+
 STR_ROUTE_PLANNER_CAPTION                                       :{WHITE}New route
 STR_ROUTE_PLANNER_PICK_FROM                                     :{SILVER}Touch the industry or town where to load
 STR_ROUTE_PLANNER_PICK_TO                                       :{SILVER}Now touch where to deliver. Industries that want something from there are marked
@@ -623,17 +649,33 @@ STR_ROUTE_PLANNER_PASSING_TOOLTIP                               :{BLACK}How many
 STR_ROUTE_PLANNER_OPTIONS                                       :{BLACK}More options
 STR_ROUTE_PLANNER_OPTIONS_CHANGED                               :{BLACK}More options ({COMMA} changed)
 STR_ROUTE_PLANNER_OPTIONS_BACK                                  :{BLACK}Back to the bars
-STR_ROUTE_PLANNER_OPTIONS_TOOLTIP                               :{BLACK}Signals, platforms, stations, crossings and depot. Leave them as they are if you are not sure
+STR_ROUTE_PLANNER_OPTIONS_TOOLTIP                               :{BLACK}Signals, stations, crossings and depot. Leave them as they are if you are not sure
+STR_ROUTE_PLANNER_ENDS_AUTOMATIC                                :{BLACK}Station types: automatic
+STR_ROUTE_PLANNER_ENDS_ONE                                      :{BLACK}Station types: {STRING}
+STR_ROUTE_PLANNER_ENDS_CHOSEN                                   :{BLACK}Station types: chosen
+STR_ROUTE_PLANNER_ENDS_TOOLTIP                                  :{BLACK}Choose the stations at both ends from a list with pictures, like terminus or drive-through
+STR_STATION_PICKER_CAPTION                                      :{WHITE}Stations of the new route
+STR_STATION_PICKER_FROM                                         :{BLACK}Where trains load
+STR_STATION_PICKER_TO                                           :{BLACK}Where they unload
+STR_STATION_PICKER_LIST_TOOLTIP                                 :{BLACK}Touch a station to use it. There is no room for those with a grey picture
+STR_STATION_PICKER_AUTOMATIC                                    :Automatic
+STR_STATION_PICKER_AUTOMATIC_TEXT                               :{BLACK}A station of yours if there is one, or a new one that is as small as possible. This is good for most lines.
+STR_STATION_PICKER_RORO_TEXT                                    :{BLACK}Trains come in at one end and leave at the other, so they rarely wait for each other. The way back is built with the line.
+STR_STATION_PICKER_TRACKS                                       :{BLACK}Platforms: {ORANGE}{NUM}
+STR_STATION_PICKER_TRACKS_AUTOMATIC                             :{BLACK}Platforms: {ORANGE}as needed
+STR_STATION_PICKER_LENGTH                                       :{BLACK}Length (both ends): {ORANGE}{NUM}{NBSP}tile{P "" s}
+STR_STATION_PICKER_LENGTH_AUTOMATIC                             :{BLACK}Length (both ends): {ORANGE}as fits
+STR_STATION_PICKER_LENGTH_TOOLTIP                               :{BLACK}Length of the platforms of new stations. An engine or wagon usually takes half a tile
+STR_STATION_PICKER_LOOKING                                      :{BLACK}Looking for room...
+STR_STATION_PICKER_NO_ROOM                                      :{RED}No flat land for this here. Try fewer or shorter platforms.
+STR_STATION_PICKER_ROOM                                         :{BLACK}Needs {ORANGE}{NUM} x {NUM}{BLACK} tiles, about {ORANGE}{CURRENCY_LONG}
+STR_STATION_PICKER_DONE                                         :{BLACK}Done
 STR_ROUTE_PLANNER_OPTIONS_RESET                                 :{BLACK}All automatic
 STR_ROUTE_PLANNER_OPTIONS_RESET_TOOLTIP                         :{BLACK}Set all of these back
 STR_ROUTE_PLANNER_SIGNALS_AUTOMATIC                             :Signals: automatic
 STR_ROUTE_PLANNER_SIGNALS_AUTOMATIC_NOW                         :Signals: automatic ({COMMA} tile{P "" s})
 STR_ROUTE_PLANNER_SIGNALS                                       :Signals: every {COMMA} tiles
 STR_ROUTE_PLANNER_SIGNALS_TOOLTIP                               :{BLACK}Distance between signals on two tracks. Automatic is the length of a train. Shorter lets trains follow more closely, longer is cheaper
-STR_ROUTE_PLANNER_PLATFORMS_AUTOMATIC                           :Platforms: automatic
-STR_ROUTE_PLANNER_PLATFORMS_AUTOMATIC_NOW                       :Platforms: automatic ({COMMA})
-STR_ROUTE_PLANNER_PLATFORMS                                     :Platforms: {COMMA}
-STR_ROUTE_PLANNER_PLATFORMS_TOOLTIP                             :{BLACK}How many platforms new stations with two tracks get. Stations that are there stay as they are
 STR_ROUTE_PLANNER_STATIONS_EXISTING                             :Stations: use mine
 STR_ROUTE_PLANNER_STATIONS_EXTEND                               :Stations: add platforms
 STR_ROUTE_PLANNER_STATIONS_NEW                                  :Stations: build new
@@ -682,6 +724,7 @@ STR_ROUTE_PLANNER_NO_PLACE                                      :{SILVER}Choose 
 STR_ROUTE_PLANNER_NO_CARGO                                      :{SILVER}Nothing from the first place is wanted at the second one.
 STR_ROUTE_PLANNER_NO_PLATFORM                                   :{SILVER}There is no room for a station near one of the places.
 STR_ROUTE_PLANNER_NO_HEAD                                       :{SILVER}There is no flat land for stations with two tracks here. Try one track.
+STR_ROUTE_PLANNER_NO_CHOSEN_HEAD                                :{SILVER}There is no flat land for the station you chose. Try another one, or a smaller one.
 STR_ROUTE_PLANNER_NO_WAY_TWO                                    :{SILVER}There is no way for two tracks. Try one track.
 STR_ROUTE_PLANNER_NO_WAY                                        :{SILVER}There is no way for a line: water, buildings or steep land are in between.
 STR_ROUTE_PLANNER_TOO_FAR                                       :{SILVER}These places are too far apart.
@@ -699,6 +742,14 @@ STR_ADVISOR_CAPTION                                             :{WHITE}What can
 STR_ADVISOR_LIST_TOOLTIP                                        :{BLACK}Tap a suggestion to go there
 STR_ADVISOR_REFRESH                                             :{BLACK}Look again
 STR_ADVISOR_REFRESH_TOOLTIP                                     :{BLACK}The suggestions are only updated when you ask for it
+STR_ERROR_OVERTAKING                                            :{WHITE}Can't build the second track...
+STR_ERROR_OVERTAKING_STOPPED                                    :{WHITE}... something was in the way. What was built of it has been removed
+STR_ADVISOR_OVERTAKING                                          :{BLACK}{VEHICLE} is held up behind the slower {VEHICLE}. A second track would let it pass
+STR_OVERTAKING_CAPTION                                          :{BLACK}Let fast trains pass
+STR_OVERTAKING_TEXT                                             :{BLACK}{VEHICLE} can do {VELOCITY}, but shares this line with {VEHICLE}, which only does {VELOCITY}.{}A second track of {NUM} tiles lets faster trains pass slower ones. The trains choose the free track by themselves.{}Price: {CURRENCY_LONG}
+STR_OVERTAKING_CANCEL                                           :{BLACK}Cancel
+STR_OVERTAKING_BUILD_TOOLTIP                                    :{BLACK}Build the second track with its signals. The trains keep running
+STR_ADVISOR_LOOKING                                             :{BLACK}Still looking...
 STR_ADVISOR_NOTHING                                             :{BLACK}Nothing to improve was found. Well done!
 STR_ADVISOR_LOAN                                                :{BLACK}You have plenty of money. Paying back your loan of {CURRENCY_LONG} saves the interest
 STR_ADVISOR_INDUSTRY                                            :{WHITE}{INDUSTRY}{BLACK} produced {CARGO_LONG} last month, and nobody collects it. {INDUSTRY} accepts it, {NUM} tiles away
@@ -762,6 +813,14 @@ STR_RAIL_DESIGN_NAME_PASSING_LOOP                               :Passing loop
 STR_RAIL_DESIGN_NAME_JUNCTION                                   :Junction
 STR_RAIL_DESIGN_NAME_DEPOT                                      :Depot at the line
 STR_RAIL_DESIGN_NAME_SIDE_PLATFORM                              :Platform beside the line
+STR_RAIL_DESIGN_NAME_TERMINUS_BRIDGE                            :Terminus with bridge
+STR_RAIL_DESIGN_NAME_LARGE_TERMINUS                             :Large terminus
+STR_RAIL_DESIGN_NAME_RORO_LONG_EXIT                             :Drive-through, long exits
+STR_RAIL_DESIGN_NAME_RORO_BAY                                   :Drive-through, waiting tracks
+STR_RAIL_DESIGN_NAME_RORO_LOOP                                  :Drive-through with loop
+STR_RAIL_DESIGN_NAME_GIANT_TERMINUS                             :Giant terminus
+STR_RAIL_DESIGN_NAME_COMPACT_TERMINUS                           :Compact terminus
+STR_RAIL_DESIGN_NAME_TWO_WAY_RORO                               :Giant two-way station
 
 ###length 7
 STR_RAIL_DESIGN_TEXT_TERMINUS                                   :{BLACK}For the end of a line. Compact and cheap, but arriving and leaving trains get in each other's way. Good for up to about 4 platforms.
@@ -772,6 +831,14 @@ STR_RAIL_DESIGN_TEXT_PASSING_LOOP                               :{BLACK}Lets sev
 STR_RAIL_DESIGN_TEXT_JUNCTION                                   :{BLACK}Connects a branch to a double track, in all directions. The exits have room for a whole train, so none stops on the crossing.
 STR_RAIL_DESIGN_TEXT_DEPOT                                      :{BLACK}For servicing trains along a one-way track. Trains that are not serviced break down more often.
 STR_RAIL_DESIGN_TEXT_SIDE_PLATFORM                              :{BLACK}For a stop along a single track. Other trains can pass while one is loading.
+STR_RAIL_DESIGN_TEXT_TERMINUS_BRIDGE                            :{BLACK}Two platforms at the end of a line. A bridge keeps arriving and leaving trains apart, so both can move at the same time.
+STR_RAIL_DESIGN_TEXT_LARGE_TERMINUS                             :{BLACK}For the end of a busy line. Pairs of platforms, each with its own way in, and a way out over bridges.
+STR_RAIL_DESIGN_TEXT_RORO_LONG_EXIT                             :{BLACK}Each platform has room behind it for a train that waits to leave, so the next one can come in already.
+STR_RAIL_DESIGN_TEXT_RORO_BAY                                   :{BLACK}Several trains can wait side by side for a free platform, away from the line. Needs much space.
+STR_RAIL_DESIGN_TEXT_RORO_LOOP                                  :{BLACK}Trains drive through, and a loop leads them back to where they came from. For the end of a line; needs more space than a terminus.
+STR_RAIL_DESIGN_TEXT_GIANT_TERMINUS                             :{BLACK}Twelve platforms for the end of a very busy line. Arriving and leaving trains only cross on bridges.
+STR_RAIL_DESIGN_TEXT_COMPACT_TERMINUS                           :{BLACK}Twelve platforms beside the end of a very busy line, in little space. The line splits in two tracks to load and two to leave.
+STR_RAIL_DESIGN_TEXT_TWO_WAY_RORO                               :{BLACK}Twelve platforms on a double track. Trains from both sides reach every platform, and can leave to both sides.
 
 # Tooltips for the main toolbar
 ###length 31
@@ -2115,6 +2182,33 @@ STR_CONFIG_SETTING_SCROLLMODE_LMB                               :Move map with L
 
 STR_CONFIG_SETTING_MAP_3D                                       :Show the map in 3D: {STRING2}
 STR_CONFIG_SETTING_MAP_3D_HELPTEXT                              :Draw the main map in 3D, so it can be turned with two fingers. If disabled, the classic graphics are used. Has no effect if the graphics hardware is not suitable
+STR_CONFIG_SETTING_MAP_3D_LOOK                                  :Look of the map in 3D: {STRING2}
+STR_CONFIG_SETTING_MAP_3D_LOOK_HELPTEXT                         :Simple is the fastest. Detailed has textures, seasons, weather and light, but needs more power and battery. All effects adds finer shadows, soft contours, blur in the distance, and falling rain and snow
+STR_CONFIG_SETTING_MAP_3D_LOOK_SIMPLE                           :Simple
+STR_CONFIG_SETTING_MAP_3D_LOOK_DETAILED                         :Detailed
+STR_CONFIG_SETTING_MAP_3D_LOOK_EFFECTS                          :Detailed, all effects
+STR_CONFIG_SETTING_MAP_3D_SEASON                                :Season on the map in 3D: {STRING2}
+STR_CONFIG_SETTING_MAP_3D_SEASON_HELPTEXT                       :Season shown on the map. Automatic follows the date of the game. This changes only the picture, and only with a detailed look
+STR_CONFIG_SETTING_MAP_3D_SEASON_AUTOMATIC                      :Automatic
+STR_CONFIG_SETTING_MAP_3D_SEASON_SPRING                         :Spring
+STR_CONFIG_SETTING_MAP_3D_SEASON_SUMMER                         :Summer
+STR_CONFIG_SETTING_MAP_3D_SEASON_AUTUMN                         :Autumn
+STR_CONFIG_SETTING_MAP_3D_SEASON_WINTER                         :Winter
+STR_CONFIG_SETTING_MAP_3D_TIME                                  :Time of day on the map in 3D: {STRING2}
+STR_CONFIG_SETTING_MAP_3D_TIME_HELPTEXT                         :Time of day shown on the map. Automatic is a whole day every three minutes. This changes only the picture, and only with a detailed look
+STR_CONFIG_SETTING_MAP_3D_TIME_AUTOMATIC                        :Automatic
+STR_CONFIG_SETTING_MAP_3D_TIME_SUNRISE                          :Sunrise
+STR_CONFIG_SETTING_MAP_3D_TIME_DAY                              :Day
+STR_CONFIG_SETTING_MAP_3D_TIME_SUNSET                           :Sunset
+STR_CONFIG_SETTING_MAP_3D_TIME_NIGHT                            :Night
+STR_CONFIG_SETTING_MAP_3D_WEATHER                               :Weather on the map in 3D: {STRING2}
+STR_CONFIG_SETTING_MAP_3D_WEATHER_HELPTEXT                      :Weather shown on the map. This changes only the picture, and only with a detailed look
+STR_CONFIG_SETTING_MAP_3D_WEATHER_AUTOMATIC                     :Automatic
+STR_CONFIG_SETTING_MAP_3D_WEATHER_CLEAR                         :Clear
+STR_CONFIG_SETTING_MAP_3D_WEATHER_CLOUDY                        :Cloudy
+STR_CONFIG_SETTING_MAP_3D_WEATHER_MIST                          :Mist
+STR_CONFIG_SETTING_MAP_3D_WEATHER_RAIN                          :Rain
+STR_CONFIG_SETTING_MAP_3D_WEATHER_SNOW                          :Snow
 
 STR_CONFIG_SETTING_SMOOTH_SCROLLING                             :Smooth viewport scrolling: {STRING2}
 STR_CONFIG_SETTING_SMOOTH_SCROLLING_HELPTEXT                    :Control how the main view scrolls to a specific position when clicking on the smallmap or when issuing a command to scroll to a specific object on the map. If enabled, the viewport scrolls smoothly, if disabled it jumps directly to the targeted spot
@@ -2658,6 +2752,7 @@ STR_VIDEO_DRIVER_ERROR_HARDWARE_ACCELERATION_CRASH              :GPU driver cras
 STR_INTRO_CAPTION                                               :{WHITE}OpenTTD
 STR_INTRO_VERSION                                               :OpenTTD {REV}
 
+STR_INTRO_FIRST_GAME                                            :{BLACK}First Game
 STR_INTRO_NEW_GAME                                              :{BLACK}New Game
 STR_INTRO_LOAD_GAME                                             :{BLACK}Load Game
 STR_INTRO_PLAY_SCENARIO                                         :{BLACK}Play Scenario
@@ -2672,6 +2767,7 @@ STR_INTRO_HELP                                                  :{BLACK}Help & M
 STR_INTRO_ONLINE_CONTENT                                        :{BLACK}Online Content
 STR_INTRO_QUIT                                                  :{BLACK}Exit
 
+STR_INTRO_TOOLTIP_FIRST_GAME                                    :{BLACK}Learn to play, step by step, on a small map
 STR_INTRO_TOOLTIP_NEW_GAME                                      :{BLACK}Start a new game. Ctrl+Click skips map configuration
 STR_INTRO_TOOLTIP_LOAD_GAME                                     :{BLACK}Load a saved game
 STR_INTRO_TOOLTIP_PLAY_HEIGHTMAP                                :{BLACK}Start a new game, using a heightmap as landscape

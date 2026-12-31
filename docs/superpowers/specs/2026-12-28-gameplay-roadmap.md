@@ -17,7 +17,7 @@ so public servers keep working. "Decided" is what Robert asked for; "proposed" i
    - Brought forward on 2026-12-29: designed before steps 2 and 3. Approved, see `2026-12-29-what-is-wrong-design.md`. Robert: build this and step 2, in this order.
 5. **Undo** the last thing built, at the normal cost of removing it.
 6. **Short sessions.** On return: what changed, what needs attention, one next step.
-7. **Guided first game.** Decided: a tutorial. Proposed: after 1 to 6, so that it teaches the final way of playing.
+7. **Guided first game.** Done on 2026-12-30, see [design](2026-12-30-first-game-design.md). Decided: a tutorial. Proposed: after 1 to 6, so that it teaches the final way of playing.
 8. **Atmosphere.** Day and night, weather, riding along with a train.
 
 9. **Better lines: capacity.** Brought forward by Robert on 2026-12-29, before all steps that are still open; see `2026-12-29-busy-routes-design.md`.

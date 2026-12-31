@@ -10,11 +10,14 @@
 #ifndef RAIL_DESIGN_GUI_H
 #define RAIL_DESIGN_GUI_H
 
+#include "core/geometry_type.hpp"
+#include "rail_design.h"
 #include "rail_type.h"
 #include "tile_type.h"
 #include "window_type.h"
 
 void ShowRailDesignPicker(Window *parent);
+void DrawRailDesign(const Rect &r, const RailDesign &design);
 void PlaceRailDesign(TileIndex tile, RailType railtype);
 
 #endif /* RAIL_DESIGN_GUI_H */

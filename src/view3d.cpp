@@ -131,7 +131,7 @@ void Camera3D::Twist(float scale, float angle, float x, float y)
 {
 	Vec3 before, after;
 	bool valid = this->OnPlane(x, y, this->target.z, before);
-	this->distance = Clamp(this->distance / std::max(scale, 0.01f), MIN_DISTANCE, MAX_DISTANCE);
+	this->distance = Clamp(this->distance / std::max(scale, 0.01f), this->min_distance, MAX_DISTANCE);
 	this->yaw = std::remainder(this->yaw + angle, 6.2831853f);
 	if (valid && this->OnPlane(x, y, this->target.z, after)) this->target = this->target + before - after;
 }
@@ -146,6 +146,12 @@ void Camera3D::Pan(float from_x, float from_y, float to_x, float to_y)
 	float length = std::sqrt(d.Dot(d));
 	if (length > this->distance) d = d * (this->distance / length);
 	this->target = this->target + d;
+}
+
+/** Get where a vehicle is on the screen now, which depends on the look. */
+static Vec3 GetShownPosition(const Vehicle *v)
+{
+	return _view3d.detailed ? Detailed3D::GetVehiclePosition3D(v) : GetVehiclePosition3D(v);
 }
 
 /** Whether the map in this viewport is drawn in 3D. */
@@ -225,7 +231,7 @@ void View3DUpdateCamera(Window *w, uint32_t delta_ms)
 	float ease = 1 - std::exp(-static_cast<float>(std::min<uint32_t>(delta_ms, 100)) / 90.0f);
 
 	if (vp.follow_vehicle != VehicleID::Invalid()) {
-		c.target = c.target + (GetVehiclePosition3D(Vehicle::Get(vp.follow_vehicle)->GetMovingFront()) - c.target) * ease;
+		c.target = c.target + (GetShownPosition(Vehicle::Get(vp.follow_vehicle)->GetMovingFront()) - c.target) * ease;
 		_scrolling = false;
 	} else {
 		if (vp.scrollpos_x != _last_scroll.x || vp.scrollpos_y != _last_scroll.y) {
@@ -306,7 +312,7 @@ void View3DTurnNorth()
 bool View3DZoom(bool in)
 {
 	float current = _zoom_goal > 0 ? _zoom_goal : _view3d.camera.distance;
-	float next = Clamp(in ? current / 1.5f : current * 1.5f, Camera3D::MIN_DISTANCE, Camera3D::MAX_DISTANCE);
+	float next = Clamp(in ? current / 1.5f : current * 1.5f, _view3d.camera.min_distance, Camera3D::MAX_DISTANCE);
 	if (std::abs(next - current) < 0.01f) return false;
 	_zoom_goal = next;
 	return true;
@@ -363,7 +369,7 @@ Vehicle *View3DVehicleAt(int x, int y)
 	Vehicle *found = nullptr;
 	for (Vehicle *v : Vehicle::Iterate()) {
 		if (v->vehstatus.Any({VehState::Hidden, VehState::Unclickable})) continue;
-		Vec3 p = GetVehiclePosition3D(v);
+		Vec3 p = GetShownPosition(v);
 		if (std::abs(p.x - c.target.x) + std::abs(p.y - c.target.y) > c.distance * 4) continue;
 		float sx, sy;
 		if (!c.Project(p + Vec3{0, 0, 0.12f}, sx, sy)) continue;
@@ -383,6 +389,7 @@ bool View3DClickLabel(int x, int y)
 {
 	for (const Label3D &label : _view3d.labels) {
 		if (label.width == 0 || std::abs(x - label.x) > label.width / 2 || std::abs(y - label.y) > label.height / 2) continue;
+		if (label.type == Label3D::Type::Hint) continue; // Belongs to what is below it.
 		switch (label.type) {
 			case Label3D::Type::Town: if (Town::IsValidID(label.id)) ShowTownViewWindow(static_cast<TownID>(label.id)); break;
 			case Label3D::Type::Station: if (Station::IsValidID(label.id)) ShowStationViewWindow(static_cast<StationID>(label.id)); break;

@@ -20,4 +20,9 @@ enum TouchSheetWidgets : WidgetID {
 	WID_TS_PANEL, ///< The tiles.
 };
 
+/** Widgets of the #FirstGameWindow class. */
+enum FirstGameWidgets : WidgetID {
+	WID_FG_PANEL, ///< Everything.
+};
+
 #endif /* WIDGETS_TOUCH_WIDGET_H */

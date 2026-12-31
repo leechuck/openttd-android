@@ -14,7 +14,9 @@
  */
 
 #include "stdafx.h"
+#include "bridge.h"
 #include "command_func.h"
+#include "console_func.h"
 #include "company_base.h"
 #include "company_func.h"
 #include "error.h"
@@ -27,6 +29,7 @@
 #include "rail_cmd.h"
 #include "rail_design_build.h"
 #include "rail_map.h"
+#include "road_map.h"
 #include "settings_type.h"
 #include "signal_func.h"
 #include "sound_func.h"
@@ -38,6 +41,10 @@
 #include "timer/timer_game_calendar.h"
 #include "timer/timer_window.h"
 #include "track_func.h"
+#include "tunnelbridge_cmd.h"
+#include "tunnelbridge_map.h"
+#include "station_map.h"
+#include "core/backup_type.hpp"
 
 #include "table/strings.h"
 
@@ -48,6 +55,29 @@ bool RailDesignStep::IsPossible() const
 {
 	return this->tile == INVALID_TILE || (IsPlainRailTile(this->tile) && HasTrack(this->tile, this->track));
 }
+
+/**
+ * Choose a bridge for trains.
+ * @param length Number of tiles between its ends.
+ * @param speed Faster than this is of no use.
+ * @return The cheapest of the fastest bridges, if there is any.
+ */
+std::optional<BridgeType> GetRailBridgeType(uint length, uint speed)
+{
+	std::optional<BridgeType> best;
+	auto is_better = [speed](const BridgeSpec *a, const BridgeSpec *b) {
+		uint speed_a = std::min<uint>(a->speed, speed), speed_b = std::min<uint>(b->speed, speed);
+		return speed_a != speed_b ? speed_a > speed_b : a->price < b->price;
+	};
+	for (BridgeType type = 0; type < MAX_BRIDGES; type++) {
+		if (CheckBridgeAvailability(type, length).Failed()) continue;
+		if (!best.has_value() || is_better(GetBridgeSpec(type), GetBridgeSpec(*best))) best = type;
+	}
+	return best;
+}
+
+/** Trains are slow in front of a station, as there are bends and platforms. */
+static constexpr uint STATION_BRIDGE_SPEED = 100;
 
 /** The commands that still have to be sent to the server. */
 static std::deque<RailDesignStep> _steps;
@@ -75,7 +105,7 @@ static CommandCost CheckRailDesignTile(TileIndex tile, RailType railtype, const 
 		if (ret.Failed()) return ret;
 
 		/* Lines the player has built already can be extended. */
-		if (!IsPlainRail(tile) || t.platform || t.depot != DiagDirection::Invalid || GetRailType(tile) != railtype) {
+		if (!IsPlainRail(tile) || t.platform || t.bridge != DiagDirection::Invalid || t.depot != DiagDirection::Invalid || GetRailType(tile) != railtype) {
 			return CommandCost(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
 		}
 		if (HasSignals(tile)) return CommandCost(STR_ERROR_MUST_REMOVE_SIGNALS_FIRST);
@@ -83,7 +113,7 @@ static CommandCost CheckRailDesignTile(TileIndex tile, RailType railtype, const 
 		if ((existing | t.tracks) != t.tracks) return CommandCost(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
 	} else if (IsTileType(tile, TileType::Road)) {
 		/* Only a plain level crossing is possible. */
-		if (t.platform || !t.signals.empty() || t.tracks.Count() != 1) return CommandCost(STR_ERROR_MUST_REMOVE_ROAD_FIRST);
+		if (t.platform || t.bridge != DiagDirection::Invalid || !t.signals.empty() || t.tracks.Count() != 1) return CommandCost(STR_ERROR_MUST_REMOVE_ROAD_FIRST);
 	}
 	return CommandCost();
 }
@@ -142,7 +172,7 @@ CommandCost CheckRailDesign(TileIndex tile, RailType railtype, const RailDesignS
 		TrackBits existing;
 		CommandCost ret = CheckRailDesignTile(cur, railtype, t, existing);
 		if (ret.Failed()) return ret;
-		if (t.platform) continue;
+		if (t.platform || t.bridge != DiagDirection::Invalid) continue;
 
 		if (t.depot != DiagDirection::Invalid) {
 			ret = Command<Commands::BuildRailDepot>::Do(flags, cur, railtype, t.depot);
@@ -161,6 +191,14 @@ CommandCost CheckRailDesign(TileIndex tile, RailType railtype, const RailDesignS
 			first = false;
 		}
 		total.AddCost(_price[Price::BuildSignals] * static_cast<int>(t.signals.size()));
+	}
+
+	for (const RailDesignBridge &b : design.bridges) {
+		auto type = GetRailBridgeType(b.GetLength(), STATION_BRIDGE_SPEED);
+		if (!type.has_value()) return CMD_ERROR;
+		CommandCost ret = Command<Commands::BuildBridge>::Do(flags, TileAddXY(tile, b.x2, b.y2), TileAddXY(tile, b.x1, b.y1), TransportType::Rail, *type, railtype, INVALID_ROADTYPE);
+		if (ret.Failed()) return ret;
+		total.AddCost(ret.GetCost());
 	}
 
 	if (auto area = GetStationArea(design); area.has_value()) {
@@ -255,8 +293,13 @@ std::deque<RailDesignStep> GetRailDesignSteps(TileIndex tile, RailType railtype,
 		RailDesignStation st = GetStationArguments(tile, spec, *area);
 		steps.push_back({[=]() { return Command<Commands::BuildRailStation>::Post(ERR, st.tile, railtype, st.axis, st.tracks, st.length, STAT_CLASS_DFLT, 0, NEW_STATION, true); }});
 	}
+	for (const RailDesignBridge &b : design.bridges) {
+		auto type = GetRailBridgeType(b.GetLength(), STATION_BRIDGE_SPEED);
+		if (!type.has_value()) continue;
+		steps.push_back({[=]() { return Command<Commands::BuildBridge>::Post(ERR, TileAddXY(tile, b.x2, b.y2), TileAddXY(tile, b.x1, b.y1), TransportType::Rail, *type, railtype, INVALID_ROADTYPE); }});
+	}
 	for (const RailDesignTile &t : design.tiles) {
-		if (t.platform) continue;
+		if (t.platform || t.bridge != DiagDirection::Invalid) continue;
 		TileIndex cur = TileAddXY(tile, t.x, t.y);
 		if (t.depot != DiagDirection::Invalid) {
 			steps.push_back({[=, dir = t.depot]() { return Command<Commands::BuildRailDepot>::Post(ERR, cur, railtype, dir); }});
@@ -346,3 +389,66 @@ static const IntervalTimer<TimerWindow> _rail_design_timer = {STEP_INTERVAL, [](
 		_steps.clear();
 	}
 }};
+
+/** Whether a tile of a layout is on the map like it was drawn. */
+static bool IsRailDesignTileBuilt(TileIndex tile, const RailDesign &design, const RailDesignTile &t)
+{
+	TileIndex cur = TileAddXY(tile, t.x, t.y);
+	if (!IsTileOwner(cur, _local_company)) return false;
+	if (t.platform) return IsRailStationTile(cur) && AxisToTrack(GetRailStationAxis(cur)) == *t.tracks.GetNthSetBit(0);
+	if (t.depot != DiagDirection::Invalid) return IsRailDepotTile(cur) && GetRailDepotDirection(cur) == t.depot;
+	if (t.bridge != DiagDirection::Invalid) {
+		const RailDesignTile *other = design.FindNext(t, t.bridge);
+		return other != nullptr && IsBridgeTile(cur) && GetOtherBridgeEnd(cur) == TileAddXY(tile, other->x, other->y);
+	}
+	if (IsLevelCrossingTile(cur)) return t.signals.empty() && t.tracks == TrackBits{GetCrossingRailTrack(cur)};
+	if (!IsPlainRailTile(cur) || !GetTrackBits(cur).All(t.tracks)) return false;
+	return std::ranges::all_of(t.signals, [cur](const RailDesignTile::Signal &s) {
+		return HasSignalOnTrackdir(cur, s.trackdir) && GetSignalType(cur, TrackdirToTrack(s.trackdir)) == s.type;
+	});
+}
+
+/**
+ * For testing: build each layout in each orientation wherever there is room, and compare it with what was drawn.
+ * @param railtype Type of the tracks.
+ * @param length Length of the platforms.
+ */
+void TestRailDesigns(RailType railtype, uint8_t length)
+{
+	if (_networking || !Company::IsValidID(CompanyID::Begin())) return;
+	AutoRestoreBackup local_company(_local_company, CompanyID::Begin());
+	AutoRestoreBackup cur_company(_current_company, CompanyID::Begin());
+	for (uint8_t type = 0; type < to_underlying(RailDesignType::End); type++) {
+		TileIndex last = INVALID_TILE;
+		uint found = 0, good = 0, wrong_tiles = 0, wrong_price = 0;
+		for (uint8_t orientation = 0; orientation < 8; orientation++) {
+			const RailDesignSpec spec{static_cast<RailDesignType>(type), 3, length, static_cast<uint8_t>(orientation % 4), orientation >= 4};
+			for (TileIndex tile : Map::Iterate()) {
+				CommandCost cost = CheckRailDesign(tile, railtype, spec, false);
+				if (cost.Failed()) continue;
+				found++;
+				last = tile;
+				Money before = Company::Get(_local_company)->money;
+				_hide_command_cost = true;
+				for (const RailDesignStep &step : GetRailDesignSteps(tile, railtype, spec)) {
+					if (!step.build()) break;
+				}
+				_hide_command_cost = false;
+				const RailDesign design = GetRailDesign(spec);
+				uint wrong = static_cast<uint>(std::ranges::count_if(design.tiles, [&](const RailDesignTile &t) { return !IsRailDesignTileBuilt(tile, design, t); }));
+				if (wrong == 0) good++;
+				wrong_tiles += wrong;
+				for (const RailDesignTile &t : design.tiles) {
+					TileIndex cur = TileAddXY(tile, t.x, t.y);
+					if (!IsRailDesignTileBuilt(tile, design, t)) IConsolePrint(CC_DEFAULT, "WRONG design {} at {}x{} wanted {} signals {} is {} tracks {}", type, t.x, t.y, t.tracks.base(), t.signals.size(), to_underlying(GetTileType(cur)), IsPlainRailTile(cur) ? GetTrackBits(cur).base() : 0);
+				}
+				if (Money paid = before - Company::Get(_local_company)->money; paid > cost.GetCost() || paid * 50 < cost.GetCost() * 49) {
+					IConsolePrint(CC_DEFAULT, "PRICE design {} said {} paid {}", type, cost.GetCost(), paid);
+					wrong_price++;
+				}
+				break;
+			}
+		}
+		IConsolePrint(CC_DEFAULT, "DESIGN {} found {} good {} wrong tiles {} wrong price {} last at {}x{}", type, found, good, wrong_tiles, wrong_price, last == INVALID_TILE ? 0 : TileX(last), last == INVALID_TILE ? 0 : TileY(last));
+	}
+}

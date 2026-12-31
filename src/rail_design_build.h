@@ -10,6 +10,7 @@
 #ifndef RAIL_DESIGN_BUILD_H
 #define RAIL_DESIGN_BUILD_H
 
+#include "bridge.h"
 #include "command_type.h"
 #include "rail_design.h"
 #include "rail_type.h"
@@ -27,6 +28,9 @@ struct RailDesignStep {
 CommandCost CheckRailDesign(TileIndex tile, RailType railtype, const RailDesignSpec &spec, bool check_money = true);
 void BuildRailDesign(TileIndex tile, RailType railtype, const RailDesignSpec &spec);
 
+std::optional<BridgeType> GetRailBridgeType(uint length, uint speed);
 std::deque<RailDesignStep> GetRailDesignSteps(TileIndex tile, RailType railtype, const RailDesignSpec &spec);
+
+void TestRailDesigns(RailType railtype, uint8_t length);
 
 #endif /* RAIL_DESIGN_BUILD_H */

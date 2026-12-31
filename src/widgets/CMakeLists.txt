@@ -39,6 +39,7 @@ add_files(
     news_widget.h
     object_widget.h
     order_widget.h
+    overtaking_widget.h
     osk_widget.h
     picker_widget.h
     rail_design_widget.h
@@ -50,6 +51,7 @@ add_files(
     settings_widget.h
     sign_widget.h
     smallmap_widget.h
+    station_picker_widget.h
     station_widget.h
     statusbar_widget.h
     story_widget.h

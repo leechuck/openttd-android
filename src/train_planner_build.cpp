@@ -90,6 +90,7 @@ struct Purchase {
 	VehicleID model = VehicleID::Invalid(); ///< The first new train, when there are more.
 	uint waited = 0; ///< How often a step was not possible yet.
 	std::vector<BuiltPart> built; ///< What was built for the line, to be able to remove it.
+	bool only_track = false; ///< Whether there is no train to buy.
 	bool removing = false; ///< Whether a line that could not be finished is being removed.
 
 	void Note(const BuiltPart &part)
@@ -195,8 +196,12 @@ static void NoteDesign(const PlannedStop &stop)
 {
 	TileArea platforms = GetPlatformArea(stop);
 	_purchase->Note({BuiltPart::Kind::Station, platforms.tile, TileAddXY(platforms.tile, platforms.w - 1, platforms.h - 1)});
-	for (const RailDesignTile &t : GetRailDesign(stop.design).tiles) {
-		if (t.platform) continue;
+	const RailDesign design = GetRailDesign(stop.design);
+	for (const RailDesignBridge &b : design.bridges) {
+		_purchase->Note({BuiltPart::Kind::Span, TileAddXY(stop.design_tile, b.x1, b.y1), TileAddXY(stop.design_tile, b.x2, b.y2)});
+	}
+	for (const RailDesignTile &t : design.tiles) {
+		if (t.platform || t.bridge != DiagDirection::Invalid) continue;
 		for (Track track : t.tracks) _purchase->Note({BuiltPart::Kind::Rail, TileAddXY(stop.design_tile, t.x, t.y), INVALID_TILE, track});
 	}
 }
@@ -304,6 +309,55 @@ static const IntervalTimer<TimerWindow> _waiting_timer = {std::chrono::milliseco
 	});
 }};
 
+/** Make the command for a piece of the new track. */
+static PurchaseStep MakePieceStep(size_t i)
+{
+	static constexpr StringID ERR = STR_ERROR_TRAIN_PLANNER;
+	return {[]() { return true; }, [i]() {
+		const PlannedTrack &t = _purchase->track;
+		const RoutePiece &piece = t.pieces[i];
+		TileIndex tile{piece.cell};
+		bool is_track = piece.kind == RoutePieceKind::Track;
+		_purchase->Note({is_track ? BuiltPart::Kind::Rail : BuiltPart::Kind::Span, tile, TileIndex{piece.end}, is_track ? TrackdirToTrack(piece.trackdir) : Track::Invalid});
+		switch (piece.kind) {
+			case RoutePieceKind::Bridge: return Command<Commands::BuildBridge>::Post(ERR, TileIndex{piece.end}, tile, TransportType::Rail, t.bridges[i], t.railtype, INVALID_ROADTYPE);
+			case RoutePieceKind::Tunnel: return Command<Commands::BuildTunnel>::Post(ERR, tile, TransportType::Rail, t.railtype, INVALID_ROADTYPE);
+			default: return Command<Commands::BuildRail>::Post(ERR, tile, t.railtype, TrackdirToTrack(piece.trackdir), false);
+		}
+	}};
+}
+
+/** Make the command for a signal on the new track. */
+static PurchaseStep MakeSignalStep(size_t i)
+{
+	static constexpr StringID ERR = STR_ERROR_TRAIN_PLANNER;
+	return {[i]() {
+		const RouteSignal &signal = _purchase->track.signals[i];
+		return IsPlainRailTile(TileIndex{signal.cell}) && HasTrack(TileIndex{signal.cell}, TrackdirToTrack(signal.trackdir));
+	}, [i]() {
+		const RouteSignal &signal = _purchase->track.signals[i];
+		SignalVariant variant = TimerGameCalendar::year < _settings_client.gui.semaphore_build_before ? SignalVariant::Semaphore : SignalVariant::Electric;
+		return Command<Commands::BuildSignal>::Post(ERR, TileIndex{signal.cell}, TrackdirToTrack(signal.trackdir), signal.one_way ? SignalType::PathOneWay : SignalType::Path, variant, false, false, false, SignalType::Path, SignalType::PathOneWay, 0, SignalAlongTrackdir(signal.trackdir));
+	}};
+}
+
+/** Count the trees where the platforms of a new station will be. */
+static uint CountPlatformTrees(const PlannedStop &stop)
+{
+	if (stop.kind == PlannedStop::Kind::Existing) return 0;
+	if (stop.kind != PlannedStop::Kind::Siding && stop.kind != PlannedStop::Kind::Head) {
+		uint trees = 0;
+		for (TileIndex tile : TileArea(stop.tile, stop.axis == Axis::X ? stop.length : 1, stop.axis == Axis::X ? 1 : stop.length)) {
+			if (IsTileType(tile, TileType::Trees)) trees++;
+		}
+		return trees;
+	}
+	const RailDesign design = GetRailDesign(stop.design);
+	return static_cast<uint>(std::ranges::count_if(design.tiles, [&stop](const RailDesignTile &t) {
+		return t.platform && IsTileType(TileAddXY(stop.design_tile, t.x, t.y), TileType::Trees);
+	}));
+}
+
 /** Collect everything that has to be done. */
 static void AddPurchaseSteps(Purchase &purchase)
 {
@@ -318,7 +372,11 @@ static void AddPurchaseSteps(Purchase &purchase)
 			return Command<Commands::CloneVehicle>::Post(ERR, CcCloneVehicle, _purchase->plan.depot.tile, id, true);
 		}});
 	} else {
-		for (const PlannedStop *stop : {&plan.from, &plan.to}) {
+		/* A town that sees its trees disappear may refuse a station, so all stations come first, and the one with the fewest trees before the other. */
+		std::array<const PlannedStop *, 2> stops{&plan.from, &plan.to};
+		if (CountPlatformTrees(plan.to) < CountPlatformTrees(plan.from)) std::swap(stops[0], stops[1]);
+		std::vector<PurchaseStep> later;
+		for (const PlannedStop *stop : stops) {
 			if (stop->kind == PlannedStop::Kind::Existing) continue;
 			if (stop->kind == PlannedStop::Kind::Head) {
 				steps.push_back({always, [s = *stop]() {
@@ -327,8 +385,16 @@ static void AddPurchaseSteps(Purchase &purchase)
 				}});
 			}
 			if (stop->kind == PlannedStop::Kind::Siding || stop->kind == PlannedStop::Kind::Head) {
+				/* The first step is the station. */
+				bool station = true;
 				for (RailDesignStep &step : GetRailDesignSteps(stop->design_tile, plan.railtype, stop->design)) {
-					steps.push_back({[step]() { return step.IsPossible(); }, step.build});
+					PurchaseStep purchase_step{[step]() { return step.IsPossible(); }, step.build};
+					if (station) {
+						steps.push_back(std::move(purchase_step));
+					} else {
+						later.push_back(std::move(purchase_step));
+					}
+					station = false;
 				}
 				continue;
 			}
@@ -337,22 +403,12 @@ static void AddPurchaseSteps(Purchase &purchase)
 				return Command<Commands::BuildRailStation>::Post(ERR, s.tile, railtype, s.axis, 1, s.length, STAT_CLASS_DFLT, 0, s.IsExtension() ? StationID::Invalid() : NEW_STATION, !s.IsExtension());
 			}});
 		}
+		std::ranges::move(later, std::back_inserter(steps));
 		/* What is most likely to fail comes first. */
 		for (bool spans : {true, false}) {
 			for (size_t i = 0; i < purchase.track.pieces.size(); i++) {
 				if (purchase.track.pieces[i].reused || (purchase.track.pieces[i].kind != RoutePieceKind::Track) != spans) continue;
-				steps.push_back({always, [i]() {
-					const PlannedTrack &t = _purchase->track;
-					const RoutePiece &piece = t.pieces[i];
-					TileIndex tile{piece.cell};
-					bool is_track = piece.kind == RoutePieceKind::Track;
-					_purchase->Note({is_track ? BuiltPart::Kind::Rail : BuiltPart::Kind::Span, tile, TileIndex{piece.end}, is_track ? TrackdirToTrack(piece.trackdir) : Track::Invalid});
-					switch (piece.kind) {
-						case RoutePieceKind::Bridge: return Command<Commands::BuildBridge>::Post(ERR, TileIndex{piece.end}, tile, TransportType::Rail, t.bridges[i], t.railtype, INVALID_ROADTYPE);
-						case RoutePieceKind::Tunnel: return Command<Commands::BuildTunnel>::Post(ERR, tile, TransportType::Rail, t.railtype, INVALID_ROADTYPE);
-						default: return Command<Commands::BuildRail>::Post(ERR, tile, t.railtype, TrackdirToTrack(piece.trackdir), false);
-					}
-				}});
+				steps.push_back(MakePieceStep(i));
 			}
 		}
 		if (plan.depot.IsNew()) {
@@ -371,14 +427,7 @@ static void AddPurchaseSteps(Purchase &purchase)
 		}
 
 		for (size_t i = 0; i < purchase.track.signals.size(); i++) {
-			steps.push_back({[i]() {
-				const RouteSignal &signal = _purchase->track.signals[i];
-				return IsPlainRailTile(TileIndex{signal.cell}) && HasTrack(TileIndex{signal.cell}, TrackdirToTrack(signal.trackdir));
-			}, [i]() {
-				const RouteSignal &signal = _purchase->track.signals[i];
-				SignalVariant variant = TimerGameCalendar::year < _settings_client.gui.semaphore_build_before ? SignalVariant::Semaphore : SignalVariant::Electric;
-				return Command<Commands::BuildSignal>::Post(ERR, TileIndex{signal.cell}, TrackdirToTrack(signal.trackdir), signal.one_way ? SignalType::PathOneWay : SignalType::Path, variant, false, false, false, SignalType::Path, SignalType::PathOneWay, 0, SignalAlongTrackdir(signal.trackdir));
-			}});
+			steps.push_back(MakeSignalStep(i));
 		}
 
 		auto is_built = []() {
@@ -481,6 +530,13 @@ static void FailPurchase()
 {
 	std::unique_ptr<Purchase> purchase = std::move(_purchase);
 	if (purchase->removing) return;
+	if (purchase->only_track) {
+		/* No train can be there yet, as the switch comes last. */
+		_failed_line = std::move(purchase);
+		RemoveFailedLine();
+		ShowErrorMessage(GetEncodedString(STR_ERROR_OVERTAKING), GetEncodedString(STR_ERROR_OVERTAKING_STOPPED), WarningLevel::Error);
+		return;
+	}
 	IConsolePrint(CC_DEBUG, "Buying a train stopped: {} steps left, waited {}, vehicle failed {}, engine {}, wagon {}", purchase->steps.size(), purchase->waited, purchase->failed, purchase->engine, purchase->part);
 	auto sell = [&](VehicleID id) {
 		const Train *v = Train::GetIfValid(id);
@@ -703,6 +759,59 @@ bool BuyPlannedTrain(const TrainPlan &plan, const PlannedTrack *track)
 	_purchase->company = _local_company;
 	AddPurchaseSteps(*_purchase);
 	/* Without a server the results are there immediately. */
+	if (!_networking) {
+		while (GiveNextCommand()) {}
+	}
+	return true;
+}
+
+/**
+ * Build a second track beside a line that is in use. Its first piece connects it, so that comes last.
+ * @param track The track.
+ * @param price The price that was shown to the player.
+ * @return Whether it was begun.
+ */
+bool BuildPlannedTrack(const PlannedTrack &track, Money price)
+{
+	auto refuse = [](StringID reason) {
+		ShowErrorMessage(GetEncodedString(STR_ERROR_OVERTAKING), GetEncodedString(reason), WarningLevel::Error);
+		return false;
+	};
+	if (_purchase != nullptr) return refuse(STR_ERROR_TRAIN_PLANNER_BUSY);
+	if (!Company::IsValidID(_local_company) || track.pieces.empty()) return refuse(STR_ERROR_TRAIN_PLANNER_CHANGED);
+	if (_pause_mode.Any() && !IsCommandAllowedWhilePaused(Commands::BuildRail)) return refuse(STR_ERROR_NOT_ALLOWED_WHILE_PAUSED);
+	CommandCost cost = CheckPlannedTrack(track);
+	/* It has to be connected to what is there. */
+	for (const RoutePiece &piece : track.pieces) {
+		if (piece.joins && !IsPlainRailTile(TileIndex{piece.cell})) return refuse(STR_ERROR_TRAIN_PLANNER_CHANGED);
+	}
+	if (cost.Failed() || cost.GetCost() > price + price / 20) return refuse(STR_ERROR_TRAIN_PLANNER_CHANGED);
+	Money needed = cost.GetCost() + cost.GetCost() / 20;
+	if (needed > GetAvailableMoney(_local_company)) {
+		ShowErrorMessage(GetEncodedString(STR_ERROR_OVERTAKING), GetEncodedString(STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY, needed), WarningLevel::Error);
+		return false;
+	}
+
+	_purchase = std::make_unique<Purchase>();
+	_purchase->track = track;
+	_purchase->company = _local_company;
+	_purchase->only_track = true;
+	auto &steps = _purchase->steps;
+	/* What is most likely to fail comes first. */
+	for (bool spans : {true, false}) {
+		for (size_t i = 1; i < track.pieces.size(); i++) {
+			if ((track.pieces[i].kind != RoutePieceKind::Track) == spans) steps.push_back(MakePieceStep(i));
+		}
+	}
+	for (size_t i = 0; i < track.signals.size(); i++) steps.push_back(MakeSignalStep(i));
+	PurchaseStep last = MakePieceStep(0);
+	last.is_ready = []() {
+		PlannedTrack rest = _purchase->track;
+		rest.pieces.erase(rest.pieces.begin());
+		return IsPlannedTrackBuilt(rest) && ArePlannedSignalsBuilt(rest);
+	};
+	steps.push_back(std::move(last));
+	steps.push_back({[]() { return IsPlannedTrackBuilt(_purchase->track); }, []() { return true; }});
 	if (!_networking) {
 		while (GiveNextCommand()) {}
 	}

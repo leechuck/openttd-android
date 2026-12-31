@@ -21,10 +21,57 @@ bool RailDesignSpec::IsValid() const
 		IsInsideMM(this->tracks, 1, MAX_TRACKS + 1) && IsInsideMM(this->length, 1, MAX_LENGTH + 1);
 }
 
+/** Whether this is a station that is not beside a line. */
+bool RailDesignSpec::IsStation() const
+{
+	switch (this->type) {
+		case RailDesignType::PassingLoop: case RailDesignType::Junction: case RailDesignType::Depot: case RailDesignType::SidePlatform: return false;
+		default: return this->type < RailDesignType::End;
+	}
+}
+
+/** Whether this is a large station that only exists with one number of platforms. */
+bool RailDesignSpec::IsFixed() const
+{
+	return this->type == RailDesignType::GiantTerminus || this->type == RailDesignType::CompactTerminus || this->type == RailDesignType::TwoWayRoRo;
+}
+
+/** Whether a line with a track for each direction can end here. */
+bool RailDesignSpec::IsRouteEnd() const
+{
+	return this->IsStation() && this->type != RailDesignType::DriveThrough && this->type != RailDesignType::TwoWayRoRo;
+}
+
 /** Whether the number of platforms can be chosen. */
 bool RailDesignSpec::HasTracks() const
 {
-	return this->type <= RailDesignType::DriveThrough;
+	return this->IsStation() && this->type != RailDesignType::TerminusBridge && !this->IsFixed();
+}
+
+/** Get the number of platforms, as not all layouts are possible with every number. */
+uint8_t RailDesignSpec::GetTracks() const
+{
+	if (this->IsFixed()) return FIXED_TRACKS;
+	switch (this->type) {
+		case RailDesignType::TerminusBridge: return 2;
+		case RailDesignType::LargeTerminus: return std::max<uint8_t>(4, Align(this->tracks, 2));
+		default: return this->tracks;
+	}
+}
+
+/**
+ * Choose the next possible number of platforms.
+ * @param change 1 for more, -1 for less.
+ * @return Whether there is one.
+ */
+bool RailDesignSpec::ChangeTracks(int change)
+{
+	if (!this->HasTracks()) return false;
+	const bool pairs = this->type == RailDesignType::LargeTerminus;
+	int wanted = this->GetTracks() + change * (pairs ? 2 : 1);
+	if (!IsInsideMM(wanted, pairs ? 4 : 1, MAX_TRACKS + 1)) return false;
+	this->tracks = static_cast<uint8_t>(wanted);
+	return true;
 }
 
 /** Whether the length of the trains matters. */
@@ -43,6 +90,51 @@ const RailDesignTile *RailDesign::Find(int x, int y) const
 {
 	auto it = std::ranges::find_if(this->tiles, [x, y](const RailDesignTile &t) { return t.x == x && t.y == y; });
 	return it == this->tiles.end() ? nullptr : &*it;
+}
+
+/** Difference of the position for each direction. */
+static constexpr std::pair<int, int> OFFSETS[] = {{-1, 0}, {0, 1}, {1, 0}, {0, -1}};
+
+/**
+ * Find where a train comes to.
+ * @param tile Where it is.
+ * @param dir The side on which it leaves the tile.
+ * @return The next tile, maybe at the other end of a bridge, or \c nullptr when it leaves the layout.
+ */
+const RailDesignTile *RailDesign::FindNext(const RailDesignTile &tile, DiagDirection dir) const
+{
+	auto [dx, dy] = OFFSETS[to_underlying(dir)];
+	if (tile.bridge != dir) return this->Find(tile.x + dx, tile.y + dy);
+	for (const RailDesignBridge &b : this->bridges) {
+		if (b.x1 == tile.x && b.y1 == tile.y) return this->Find(b.x2, b.y2);
+		if (b.x2 == tile.x && b.y2 == tile.y) return this->Find(b.x1, b.y1);
+	}
+	NOT_REACHED();
+}
+
+/**
+ * Get how far it is from a connection to the nearest platform.
+ * @param port The connection.
+ * @return The number of tiles in between, without those of bridges.
+ */
+uint RailDesign::GetPlatformDistance(const RailDesignPort &port) const
+{
+	using Position = std::pair<const RailDesignTile *, DiagDirection>; // Tile, and the side where the train came in.
+	std::vector<Position> todo{{this->Find(port.x, port.y), port.side}};
+	std::set<Position> seen{todo.front()};
+	for (uint distance = 0; !todo.empty(); distance++) {
+		std::vector<Position> next;
+		for (auto [tile, side] : todo) {
+			if (tile->platform) return distance;
+			for (Trackdir td : DiagdirReachesTrackdirs(ReverseDiagDir(side)) & TrackBitsToTrackdirBits(tile->tracks)) {
+				DiagDirection exit = TrackdirToExitdir(td);
+				Position p{this->FindNext(*tile, exit), ReverseDiagDir(exit)};
+				if (p.first != nullptr && seen.insert(p).second) next.push_back(p);
+			}
+		}
+		todo = std::move(next);
+	}
+	return 0;
 }
 
 /**
@@ -76,7 +168,7 @@ class RailDesignBuilder {
 		int y; ///< Y offset.
 		DiagDirection from; ///< Side of the tile where the track starts.
 		DiagDirection to; ///< Side of the tile where the track ends.
-		enum class Kind : uint8_t { Track, Platform, Signal, Depot } kind; ///< What it is.
+		enum class Kind : uint8_t { Track, Platform, Signal, Depot, Bridge } kind; ///< What it is.
 		SignalType signal = SignalType::PathOneWay; ///< Type of the signal.
 	};
 
@@ -114,6 +206,13 @@ class RailDesignBuilder {
 		this->Add({x, y, ReverseDiagDir(to), to, Piece::Kind::Signal, type});
 	}
 
+	/** Bridge along the line, from one end to the other. */
+	void Bridge(int x1, int x2, int y)
+	{
+		this->Add({x1, y, NE, SW, Piece::Kind::Bridge});
+		this->Add({x2, y, SW, NE, Piece::Kind::Bridge});
+	}
+
 	void Platform(int x, int y, int length)
 	{
 		for (int i = 0; i < length; i++) this->Add({x + i, y, NE, SW, Piece::Kind::Platform});
@@ -132,8 +231,11 @@ class RailDesignBuilder {
 	 * @param tracks Number of platforms.
 	 * @param length Length of the platforms.
 	 * @param waiting Whether there is to be room for a waiting train at both sides.
+	 * @param bays Number of tracks to wait before the platforms.
+	 * @param long_exit Whether there is to be room for a waiting train behind each platform.
+	 * @return The last column.
 	 */
-	void ThroughStation(int y, int dy, int tracks, int length, bool waiting)
+	int ThroughStation(int y, int dy, int tracks, int length, bool waiting, int bays = 0, bool long_exit = false)
 	{
 		int extra = waiting ? length : 0;
 
@@ -146,8 +248,21 @@ class RailDesignBuilder {
 		}
 
 		int fan = extra + 2; // Where the tracks start to split.
+		if (bays > 0) {
+			int signal = fan + bays - 1 + length;
+			for (int i = 0; i < bays; i++) {
+				int row = y + i * dy;
+				if (i > 0) this->Shift(fan + i - 1, row - dy, dy);
+				this->Line(fan + i, signal - 1, row);
+				this->Signal(signal, row, SW);
+				this->Line(signal + 1, signal + bays - i - 1, row);
+				if (i > 0) this->Shift(signal + bays - i, row, -dy);
+			}
+			this->Line(signal + bays, signal + bays, y);
+			fan = signal + bays + 1;
+		}
 		int platform = fan + tracks - 1;
-		int join = platform + length + 1; // Where the tracks start to come together.
+		int join = platform + length + 1 + (long_exit ? length + 1 : 0); // Where the tracks start to come together.
 		int end = join + tracks - 1;
 
 		for (int i = 0; i < tracks; i++) {
@@ -156,12 +271,241 @@ class RailDesignBuilder {
 			this->Line(fan + i, platform - 1, row);
 			this->Platform(platform, row, length);
 			this->Signal(platform + length, row, SW);
+			if (long_exit) {
+				this->Line(platform + length + 1, join - 2, row);
+				this->Signal(join - 1, row, SW);
+			}
 			this->Line(join, end - i - 1, row);
 			if (i > 0) this->Shift(end - i, row, -dy);
 		}
 
 		this->Line(end, end + extra - 1, y);
 		this->Signal(end + extra, y, SW);
+		return end + extra;
+	}
+
+	void RoRoLoop(int tracks, int length)
+	{
+		int turn = this->ThroughStation(0, -1, tracks, length, false) + 1;
+		/* With a straight piece in between, as some trains can't turn by 90 degrees. */
+		this->Add({turn, 0, NE, SE, Piece::Kind::Track});
+		this->Add({turn, 1, NW, SE, Piece::Kind::Track});
+		this->Add({turn, 2, NW, NE, Piece::Kind::Track});
+		this->Line(1, turn - 1, 2);
+		this->Signal(0, 2, NE);
+	}
+
+	/** Two platforms. Trains to the lower one go over those that leave the upper one. */
+	void TerminusBridge(int length)
+	{
+		this->Signal(0, 0, SW);
+		this->Line(1, 4, 0);
+		this->Shift(1, 0, 1);
+		this->Shift(2, 1, 1);
+		this->Bridge(3, 5, 2);
+		this->Shift(5, 0, 1);
+
+		this->Line(5, 6, 1);
+		this->Add({4, 1, SW, SE, Piece::Kind::Track});
+		this->Add({4, 2, NW, SE, Piece::Kind::Track});
+		this->Add({4, 3, NW, NE, Piece::Kind::Track});
+
+		this->Line(6, 6, 2);
+		this->Add({6, 2, SW, SE, Piece::Kind::Track});
+		this->Add({6, 3, NW, NE, Piece::Kind::Track});
+		this->Line(1, 5, 3);
+		this->Signal(0, 3, NE);
+
+		for (int row : {1, 2}) {
+			this->Signal(7, row, NE, SignalType::Path);
+			this->Platform(8, row, length);
+		}
+	}
+
+	/** Pairs of platforms. Each has a way in and a way out, and the way out goes over the entrance to the next ones. */
+	void LargeTerminus(int pairs, int length)
+	{
+		static constexpr int OUT = 1, IN = 3; // Columns of the tracks along all pairs.
+		this->Signal(0, 0, SW);
+		this->Signal(0, 1, NE);
+		this->Line(1, IN - 1, 0);
+
+		for (int i = 0; i < pairs; i++) {
+			const int in = 2 * i, out = in + 1;
+			const bool last = i == pairs - 1;
+			if (i == 0) {
+				this->Line(IN, IN, in);
+				if (!last) this->Add({IN, in, NE, SE, Piece::Kind::Track});
+				this->Line(OUT, OUT, out);
+				if (!last) this->Add({OUT, out, SE, NE, Piece::Kind::Track});
+			} else {
+				this->Add({IN, in, NW, SW, Piece::Kind::Track});
+				if (!last) this->Add({IN, in, NW, SE, Piece::Kind::Track});
+				this->Add({OUT, in, SE, NW, Piece::Kind::Track});
+				this->Add({OUT, out, SW, NW, Piece::Kind::Track});
+				if (!last) this->Add({OUT, out, SE, NW, Piece::Kind::Track});
+			}
+			if (last) {
+				this->Line(IN - 1, IN + 1, out);
+			} else {
+				this->Bridge(IN - 1, IN + 1, out);
+				this->Add({IN, out, NW, SE, Piece::Kind::Track});
+			}
+
+			const int cross = IN + 2; // Between the two tracks.
+			this->Line(IN + 1, cross + 1, in);
+			this->Line(cross, cross + 1, out);
+			this->Shift(cross, in, 1);
+			this->Add({cross + 1, in, SW, SE, Piece::Kind::Track});
+			this->Add({cross + 1, out, NW, NE, Piece::Kind::Track});
+			for (int row : {in, out}) {
+				this->Signal(cross + 2, row, NE, SignalType::Path);
+				this->Platform(cross + 3, row, length);
+			}
+		}
+	}
+
+	/**
+	 * One end of a station with twelve platforms, after the "high throughput ro-ro station" of the wiki.
+	 * There is a way in and a way out for all platforms, which only cross on bridges.
+	 * @param x Column next to the platforms.
+	 * @param sw Whether this is the south-western end, or else the north-eastern one.
+	 */
+	void TwelvePlatformsEnd(int x, bool sw)
+	{
+		/* Drawn as the south-western end, with column 0 next to the platforms; the other one is the same turned around. */
+		auto add = [&](int u, int v, DiagDirection from, DiagDirection to, Piece::Kind kind = Piece::Kind::Track, SignalType signal = SignalType::PathOneWay) {
+			if (sw) {
+				this->Add({x + u, v, from, to, kind, signal});
+			} else {
+				this->Add({x - u, RailDesignSpec::FIXED_TRACKS - 1 - v, ReverseDiagDir(from), ReverseDiagDir(to), kind, signal});
+			}
+		};
+		auto line = [&](int u1, int u2, int v) {
+			for (int u = u1; u <= u2; u++) add(u, v, NE, SW);
+		};
+		auto bridge = [&](int u, int v) {
+			add(u, v, NE, SW, Piece::Kind::Bridge);
+			add(u + 3, v, SW, NE, Piece::Kind::Bridge);
+		};
+		/* Diagonal tracks away from the platforms, to higher or lower rows. */
+		auto down = [&](int u, int v, int count) {
+			for (int i = 0; i < count; i++) {
+				add(u + i, v + i, NE, SE);
+				add(u + i, v + i + 1, NW, SW);
+			}
+		};
+		auto up = [&](int u, int v, int count) {
+			for (int i = 0; i < count; i++) {
+				add(u + i, v - i, NE, NW);
+				add(u + i, v - i - 1, SE, SW);
+			}
+		};
+
+		for (int v = 0; v < RailDesignSpec::FIXED_TRACKS; v++) {
+			add(0, v, NE, SW);
+			add(0, v, NE, SW, Piece::Kind::Signal, SignalType::Path);
+		}
+
+		down(6, 0, 6); // Way in to the upper rows.
+		up(6, 11, 5); // Way in to the lower rows.
+		down(2, 0, 5); // Way out of the upper rows.
+		up(3, 11, 6); // Way out of the lower rows.
+
+		line(1, 5, 0);
+		line(1, 6, 1);
+		line(1, 1, 2);
+		bridge(2, 2);
+		line(6, 7, 2);
+		line(1, 4, 3);
+		line(1, 3, 4);
+		bridge(4, 4);
+		line(8, 9, 4);
+		line(1, 8, 5);
+		bridge(9, 5);
+		line(1, 5, 6);
+		bridge(6, 6);
+		line(10, 12, 6);
+		line(1, 6, 7);
+		line(1, 3, 8);
+		bridge(4, 8);
+		line(8, 8, 8);
+		line(1, 4, 9);
+		line(1, 1, 10);
+		bridge(2, 10);
+		line(6, 6, 10);
+		line(1, 5, 11);
+
+		/* From one platform of a pair to the track of the other. */
+		for (auto [u, v] : {std::pair{1, 2}, {3, 4}, {5, 6}, {3, 8}, {1, 10}}) {
+			add(u, v, SW, SE);
+			add(u, v, NE, SE);
+			add(u, v + 1, NW, NE);
+			add(u, v + 1, NW, SW);
+		}
+
+		add(13, 5, NE, SW);
+		add(13, 5, NE, SW, Piece::Kind::Signal);
+		add(13, 6, SW, NE);
+		add(13, 6, SW, NE, Piece::Kind::Signal);
+	}
+
+	void GiantTerminus(int length)
+	{
+		this->TwelvePlatformsEnd(13, false);
+		for (int v = 0; v < RailDesignSpec::FIXED_TRACKS; v++) this->Platform(14, v, length);
+	}
+
+	void TwoWayRoRo(int length)
+	{
+		this->GiantTerminus(length);
+		this->TwelvePlatformsEnd(14 + length, true);
+	}
+
+	/** After the "compact terminus" of the wiki, but with one track in and one out, which split in two. */
+	void CompactTerminus(int length)
+	{
+		static constexpr int LAST = RailDesignSpec::FIXED_TRACKS - 1, FIRST = -5; // Rows.
+		const int x = length; // Next to the platforms.
+		const int out1 = x + 3, out2 = x + 4, in1 = x + 7, in2 = x + 8;
+		auto along = [&](int column, int y1, int y2) {
+			for (int y = y1; y <= y2; y++) this->Add({column, y, NW, SE, Piece::Kind::Track});
+		};
+		for (int in = 0; in < LAST; in += 2) {
+			const int out = in + 1;
+			for (int row : {in, out}) {
+				this->Platform(0, row, length);
+				this->Signal(x, row, SW, SignalType::Path);
+				this->Line(x + 1, x + 1, row);
+			}
+			this->Add({x + 1, in, SW, SE, Piece::Kind::Track});
+			this->Add({x + 1, in, NE, SE, Piece::Kind::Track});
+			this->Add({x + 1, out, NW, NE, Piece::Kind::Track});
+			this->Add({x + 1, out, NW, SW, Piece::Kind::Track});
+
+			this->Bridge(x + 2, x + 5, in);
+			this->Add({x + 6, in, NE, NW, Piece::Kind::Track});
+			this->Add({x + 6, in - 1, SE, SW, Piece::Kind::Track});
+			this->Add({in1, in - 1, NE, NW, Piece::Kind::Track});
+			this->Add({in1, in - 2, SE, SW, Piece::Kind::Track});
+			this->Add({in2, in - 2, NE, NW, Piece::Kind::Track});
+
+			this->Line(x + 2, x + 2, out);
+			this->Add({out1, out, NE, NW, Piece::Kind::Track});
+			this->Add({out1, in, SE, SW, Piece::Kind::Track});
+			this->Add({out2, in, NE, NW, Piece::Kind::Track});
+		}
+		along(out1, FIRST, LAST - 1);
+		along(out2, 0, LAST - 2);
+		along(in1, FIRST + 2, LAST - 3);
+		along(in2, FIRST, LAST - 4);
+
+		this->Add({out2, -1, SE, NE, Piece::Kind::Track});
+		this->Add({out1, -1, SW, NW, Piece::Kind::Track});
+		this->Add({in2, FIRST + 1, NW, NE, Piece::Kind::Track});
+		this->Add({in1, FIRST + 1, SW, SE, Piece::Kind::Track});
+		this->Signal(out1, FIRST, NW);
+		this->Signal(in2, FIRST, SE);
 	}
 
 	void Terminus(int tracks, int length)
@@ -281,6 +625,14 @@ public:
 			case RailDesignType::Junction: this->Junction(spec.length); break;
 			case RailDesignType::Depot: this->Depot(); break;
 			case RailDesignType::SidePlatform: this->SidePlatform(spec.length); break;
+			case RailDesignType::TerminusBridge: this->TerminusBridge(spec.length); break;
+			case RailDesignType::LargeTerminus: this->LargeTerminus(spec.GetTracks() / 2, spec.length); break;
+			case RailDesignType::RoRoLongExit: this->ThroughStation(0, 1, spec.tracks, spec.length, false, 0, true); break;
+			case RailDesignType::RoRoBay: this->ThroughStation(0, 1, spec.tracks, spec.length, false, std::max(2, (spec.tracks + 1) / 2)); break;
+			case RailDesignType::GiantTerminus: this->GiantTerminus(spec.length); break;
+			case RailDesignType::CompactTerminus: this->CompactTerminus(spec.length); break;
+			case RailDesignType::TwoWayRoRo: this->TwoWayRoRo(spec.length); break;
+			case RailDesignType::RoRoLoop: this->RoRoLoop(spec.tracks, spec.length); break;
 			default: NOT_REACHED();
 		}
 
@@ -311,9 +663,21 @@ public:
 			Track track = GetTrackBetween(p.from, p.to);
 			tile.tracks.Set(track);
 			if (p.kind == Piece::Kind::Platform) tile.platform = true;
+			if (p.kind == Piece::Kind::Bridge) tile.bridge = p.to;
 			if (p.kind == Piece::Kind::Signal) tile.signals.push_back({TrackExitdirToTrackdir(track, p.to), p.signal});
 		}
 		for (auto &it : tiles) design.tiles.push_back(std::move(it.second));
+		for (const RailDesignTile &tile : design.tiles) {
+			if (tile.bridge != SW && tile.bridge != SE) continue;
+			/* The other end is the next one in this direction. */
+			auto [dx, dy] = OFFSETS[to_underlying(tile.bridge)];
+			int x = tile.x + dx, y = tile.y + dy;
+			for (const RailDesignTile *t; (t = design.Find(x, y)) == nullptr || t->bridge != ReverseDiagDir(tile.bridge);) {
+				x += dx;
+				y += dy;
+			}
+			design.bridges.push_back({tile.x, tile.y, x, y});
+		}
 
 		this->FindPorts(design);
 		return design;
@@ -334,8 +698,8 @@ private:
 			if (tile.platform) continue;
 			for (DiagDirection side : {NE, SE, SW, NW}) {
 				if (!HasTrackAt(tile, side)) continue;
-				static constexpr std::pair<int, int> offset[] = {{-1, 0}, {0, 1}, {1, 0}, {0, -1}};
-				auto [dx, dy] = offset[to_underlying(side)];
+				if (tile.bridge == side) continue;
+				auto [dx, dy] = OFFSETS[to_underlying(side)];
 				if (design.Find(tile.x + dx, tile.y + dy) != nullptr) continue;
 
 				RailDesignPort port{tile.x, tile.y, side, true, true};

@@ -103,6 +103,7 @@ enum class WindowClass : uint16_t {
 	 * Suggestions for new trains; %Window numbers:
 	 *   - 0 = #TrainPlannerWidgets
 	 *   - 1 = #RoutePlannerWidgets
+	 *   - 2 = #StationPickerWidgets
 	 */
 	TrainPlanner,
 

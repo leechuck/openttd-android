@@ -10,6 +10,18 @@
 #ifndef ROUTE_PLANNER_GUI_H
 #define ROUTE_PLANNER_GUI_H
 
+#include "economy_type.h"
+#include "tile_type.h"
+
+/** How far the player is with planning a line. */
+struct RoutePlannerStatus {
+	TileIndex from; ///< Where to load, or #INVALID_TILE.
+	TileIndex to; ///< Where to deliver, or #INVALID_TILE.
+	Money price; ///< Price of the plan, or 0 without one.
+	bool building; ///< Whether it is being built.
+};
+
 void ShowRoutePlanner();
+std::optional<RoutePlannerStatus> GetRoutePlannerStatus();
 
 #endif /* ROUTE_PLANNER_GUI_H */

@@ -23,7 +23,9 @@ The design is described in [the proposal](../superpowers/specs/2026-12-28-3d-vie
 - **Report** for each station: the rating and what it is made of.
 - **Tips**: what could be improved in the company, only when asked.
 - **New train**: suggests and buys complete trains; see below.
+- **First Game** in the main menu explains playing on a small map, step by step. It can be skipped at any point.
 - **New route**: touch two places, and get the line, stations, depot and train; see below.
+- **Tips** also tells where fast trains are held up by slow ones, and builds a second track there for overtaking.
 - **What is wrong?** tells why a train is stuck or loses money, and **Routes** goes through the stops of a train; see below.
 
 ## New train
@@ -67,7 +69,11 @@ See the [design](../superpowers/specs/2026-12-28-new-train-assistant-design.md) 
 | Travel time and profit estimates | `src/train_estimate.cpp` |
 | Finding trains, buying them, the window | `src/train_planner*.cpp` |
 | Finding and building a new line | `src/route_search.cpp`, `src/route_planner*.cpp` |
+| Choosing its stations | `src/station_picker_gui.cpp` |
 | What is wrong with trains and stations | `src/trouble*.cpp` |
+| The detailed look | `src/view3d_mesh_detailed.cpp`, `src/video/view3d_gl_detailed.cpp` |
+| Guided first game | `src/first_game.cpp`, map in `media/baseset/first_game.dat` |
+| Second track for overtaking | `src/overtaking*.cpp` |
 | Stops of a train | `src/train_route*.cpp` |
 
 ## New route
@@ -86,6 +92,19 @@ and 88 trains earned within 30% of the expected profit; the middle result was 10
 
 See the [design](../superpowers/specs/2026-12-28-new-route-design.md).
 
+### Stations
+
+*More options*, *Station types* shows pictures of the stations for each end of a line with two tracks: terminus, terminus with bridge, large
+terminus, and five drive-through (ro-ro) stations, with a loop, long exits or waiting tracks. Choose the number and length of platforms; the window tells how much space
+the station needs, and a station without room there is grey. *Automatic* builds what it always did. The same layouts are in *Ready-made layouts* of the rail tools.
+Two giants have twelve platforms: the *Giant terminus* and the *Compact terminus*. A third, the *Giant two-way station*, is only among the ready-made layouts, as
+trains reach it from both sides. The ideas are from the [OpenTTD wiki](https://wiki.openttd.org/en/Manual/Railway%20station); the layouts are drawn anew, with path signals.
+
+On generated maps with very productive mines no train got lost, none of the new stations held a train up for more than two months, and the middle profit of each
+type was 98% to 105% of what was expected. Large stations often find no room: with four platforms, 40% to 65% of the requests failed for lack of flat land or a way for two tracks.
+The giants found room in about one of four requests, and their lines earned 90% to 97% of what was expected; they are for many trains.
+See the [design](../superpowers/specs/2026-12-30-station-library-design.md).
+
 ## What is wrong here?
 
 A red "!" on the 3D map marks a train that is stuck or loses money, or a station that no vehicle serves. Touch it, or press *What is wrong?* in the
@@ -100,6 +119,21 @@ It never sells, builds or removes anything. *Tips* lists the same problems. The 
 
 Each of 18 made-up problem and control games was judged correctly, and none of the 120 lines above got a wrong mark. The marks are only in the 3D view.
 See the [design](../superpowers/specs/2026-12-29-what-is-wrong-design.md).
+
+## The detailed look
+
+*Settings*, *Interface*, *Viewports*, *Look of the map in 3D* is *Simple* at first. *Detailed* has textures, seasons, weather and light, and *Detailed, all effects* adds finer shadows,
+soft contours, blur and falling rain and snow. They need more power. Season, time of day and weather can be chosen there too; they change only the picture. Day and night follow
+a clock of their own, so that they do not flicker when the game runs fast.
+
+This look is by Michel Dumontier, from [Diorama](https://github.com/micheldumontier/openttd-android) (version 0.1.0-alpha.2), under the same licence, the GPL v2.
+The menus, sounds and camera rides of Diorama are not included.
+
+## Overtaking
+
+When trains of clearly different speed (1.3 times or more) share a one-way line, *Tips* says so. Touch the line to see a second track beside the old one,
+40 to 80 tiles long, with its price. Trains keep running while it is built, and choose the free track by themselves. This works for lines with a track for
+each direction and one-way path signals, like those of *New route*. See the [design](../superpowers/specs/2026-12-30-overtaking-design.md).
 
 ## Routes
 

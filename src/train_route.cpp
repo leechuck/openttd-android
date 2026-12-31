@@ -91,6 +91,25 @@ std::vector<TileIndex> GetRouteWay(const Train *v)
 	return way;
 }
 
+/** Get the pieces of track a train uses from each of its stops to the next, in this order. */
+std::vector<std::vector<TrackNode>> GetRouteLegs(const Train *v)
+{
+	std::vector<std::vector<TrackNode>> legs;
+	std::vector<RouteStop> stops = GetRouteStops(v);
+	std::erase_if(stops, [](const RouteStop &stop) { return stop.tile == INVALID_TILE; });
+	if (stops.size() < 2) return legs;
+	for (size_t i = 0; i < stops.size(); i++) {
+		const RouteStop &to = stops[(i + 1) % stops.size()];
+		std::vector<TrackNode> start = GetStopNodes(stops[i]);
+		if (start.empty()) continue;
+		TrackMap map(start, v->owner, v->compatible_railtypes, true, Goal{to.station, to.depot ? to.tile : INVALID_TILE});
+		std::vector<TrackNode> &leg = legs.emplace_back();
+		for (int32_t j = map.goal; j >= 0; j = map.nodes[j].from) leg.push_back(map.nodes[j].node);
+		std::ranges::reverse(leg);
+	}
+	return legs;
+}
+
 /** Get all routes of a company, the most profitable ones first. */
 std::vector<TrainRoute> GetTrainRoutes(CompanyID company)
 {

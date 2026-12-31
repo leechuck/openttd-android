@@ -134,6 +134,16 @@ enum class RouteDepot : uint8_t {
 	Existing, ///< One that is there, if the trains come along it.
 };
 
+/** The station at one end of a line with two tracks. */
+struct RouteEndStation {
+	RailDesignType type = RailDesignType::End; ///< The layout, or #RailDesignType::End for what fits best.
+	uint8_t platforms = 0; ///< Number of platforms, or 0 for what the trains need.
+
+	/** Whether the player wants a new station of a certain kind. */
+	bool IsChosen() const { return this->type != RailDesignType::End; }
+	bool operator==(const RouteEndStation &) const = default;
+};
+
 /** Choices for a line that most players never need. */
 struct RouteOptions {
 	uint8_t signals = 0; ///< Distance between signals in tiles, or 0 for the length of a train.
@@ -142,6 +152,11 @@ struct RouteOptions {
 	RouteStations stations = RouteStations::Existing; ///< The stations.
 	RouteCrossings crossings = RouteCrossings::Automatic; ///< Where it meets other track.
 	RouteDepot depot = RouteDepot::Automatic; ///< The depot.
+	RouteEndStation ends[2]{}; ///< The stations where trains load and unload.
+	uint8_t length = 0; ///< Length of the platforms of new stations of a line with two tracks, or 0 for what fits.
+
+	/** Whether the player wants a certain station somewhere. */
+	bool HasChosenEnd() const { return this->ends[0].IsChosen() || this->ends[1].IsChosen(); }
 
 	bool operator==(const RouteOptions &) const = default;
 };
@@ -181,6 +196,7 @@ public:
 	void Start(TileIndex from, TileIndex to, RouteWeights weights, std::vector<uint32_t> pins = {}, RouteLayout layout = {});
 	void Change(RouteWeights weights, std::vector<uint32_t> pins, RouteLayout layout = {});
 	bool Step(std::chrono::microseconds time);
+	std::optional<PlannedStop> FindRoom(size_t index, const RouteEndStation &end, uint8_t length);
 	static TileIndex FindPlace(TileIndex tile, bool load);
 	static std::map<TileIndex, bool> GetMatchingPlaces(TileIndex from);
 

@@ -44,7 +44,17 @@ track of the player without it being shown on the card. No commits unless Robert
   fixed: a bridge of the way back could end on new track that both directions use, so building stopped halfway (seen once; the version on the
   phone has this too). Long searches say that they still look. Not there: length of platforms, kinds of signals, crossings only on the level.
   Online on an unmodified server: passed.
-- [ ] 7. Experiment with overtaking; then overtaking and three tracks, or say why not.
+- [x] 7. Experiment with overtaking (2026-12-30). Overtaking and three tracks are left out of *New route*, because a new line has trains of one kind only.
+  Setup: flat land, a circuit with a station of four platforms at each end, 60, 120 or 200 tiles apart, trains of 5 tiles, a second lane in each
+  direction. 1,200 games with trains of two speeds, 288 with breakdowns or lanes given by the orders, 64 with up to 40 trains. Trips were counted.
+  - Trains of different speed: a second lane helps when it is long enough. With 64 and 128 km/h, 40 tiles give the fast trains 30 to 70% more
+    trips, 10 or 20 tiles nothing. With 112 and 160 km/h it takes 60 tiles for 24 to 44%. Slow trains lose 0 to 9% there. No train got stuck.
+  - Path signals are as good as block signals from 40 tiles on. Lanes given by waypoints in the orders are worse than letting the trains choose.
+  - Trains of the same speed: no gain, also not with breakdowns (reduced or normal).
+  - Three tracks: a second lane along the whole way never let more trains of the same speed through. The stations with four platforms are full first.
+  - How often it would matter: in the two tests with the most reuse, 14 of 520 lines share enough track with trains of a clearly different speed
+    (estimated from the monthly positions and speeds of the trains). There, the old line would need the second lane, not the new one.
+  Not tested: hills, loading times, mixed lengths of trains.
 
 **Most likely to go wrong:** a station without room for the head; the second track is shut in by the first; a train longer than the gap after a
 junction; money running out half way; the mine produces less than expected.

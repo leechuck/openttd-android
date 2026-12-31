@@ -191,6 +191,8 @@ add_files(
     fileio.cpp
     fileio_func.h
     fileio_type.h
+    first_game.cpp
+    first_game.h
     fios.cpp
     fios.h
     fios_gui.cpp
@@ -367,6 +369,9 @@ add_files(
     order_gui.cpp
     order_type.h
     osk_gui.cpp
+    overtaking.cpp
+    overtaking.h
+    overtaking_gui.cpp
     own_track.cpp
     own_track.h
     palette.cpp
@@ -493,6 +498,8 @@ add_files(
     station_layout_type.h
     station_map.h
     station_rating.h
+    station_picker_gui.cpp
+    station_picker_gui.h
     station_type.h
     statusbar_gui.cpp
     statusbar_gui.h
@@ -634,6 +641,7 @@ add_files(
     view3d.cpp
     view3d.h
     view3d_mesh.cpp
+    view3d_mesh_detailed.cpp
     viewport.cpp
     viewport_cmd.h
     viewport_func.h

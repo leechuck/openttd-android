@@ -20,4 +20,13 @@ void View3DPrepare();
 bool View3DPaint();
 void View3DContextLost();
 
+/** What draws the detailed look. */
+namespace Detailed3D {
+bool Init(GetOGLProcAddressProc get_proc);
+void Prepare();
+bool Paint();
+void Leave();
+void ContextLost();
+}
+
 #endif /* VIDEO_VIEW3D_GL_H */

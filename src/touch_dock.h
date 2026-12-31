@@ -11,6 +11,7 @@
 #define TOUCH_DOCK_H
 
 #include "gfx_type.h"
+#include "strings_type.h"
 #include "window_type.h"
 
 struct Window;
@@ -24,6 +25,7 @@ int GetPhoneStatusWidth();
 Point GetPhoneToolsPosition(int width, int height);
 Rect GetTouchSheetArea();
 bool IsTouchSheetOpen();
+bool HasTouchSheetItem(StringID text);
 bool CloseTouchSheet();
 bool IsInTouchMenus(WidgetID widget, bool complete);
 void DrawPhoneToolbar(const Rect &r);

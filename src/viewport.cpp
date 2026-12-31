@@ -82,6 +82,7 @@
 #include "zoom_func.h"
 #include "vehicle_func.h"
 #include "company_func.h"
+#include "first_game.h"
 #include "waypoint_func.h"
 #include "window_func.h"
 #include "tilehighlight_func.h"
@@ -1241,7 +1242,12 @@ draw_inner:
 /** Get where the player wants the new track to go through. */
 std::span<const TileIndex> GetPlannedPins()
 {
-	return _planned_pins;
+	std::span<const TileIndex> first = GetFirstGamePins();
+	if (first.empty()) return _planned_pins;
+	static std::vector<TileIndex> all;
+	all = _planned_pins;
+	all.insert(all.end(), first.begin(), first.end());
+	return all;
 }
 
 /**
@@ -1251,7 +1257,7 @@ std::span<const TileIndex> GetPlannedPins()
 bool HasTileMarks3D(bool &everywhere)
 {
 	everywhere = _viewport_highlight_station != nullptr || _viewport_highlight_station_rect != nullptr || _viewport_highlight_waypoint != nullptr ||
-			_viewport_highlight_waypoint_rect != nullptr || _viewport_highlight_town != nullptr || !_planned_tiles.empty();
+			_viewport_highlight_waypoint_rect != nullptr || _viewport_highlight_town != nullptr || !_planned_tiles.empty() || !GetFirstGamePins().empty();
 	if (everywhere) return true;
 	/* The start of a line does not have to be inside the selection. */
 	everywhere = (_thd.drawstyle & HT_DRAG_MASK) == HT_LINE;

@@ -24,11 +24,20 @@ enum class RailDesignType : uint8_t {
 	Junction, ///< Branch of a double track line.
 	Depot, ///< Depot next to a one-way track.
 	SidePlatform, ///< Platform next to a line, so other trains can pass.
+	TerminusBridge, ///< Like #Terminus, but trains that leave go under those that arrive.
+	LargeTerminus, ///< Pairs of platforms, where trains that leave go over those that arrive.
+	RoRoLongExit, ///< Like #RoRo, with room for a train to wait behind each platform.
+	RoRoBay, ///< Like #RoRo, with several tracks to wait before the platforms.
+	RoRoLoop, ///< Like #RoRo, but the track leads back to the side where trains arrive.
+	GiantTerminus, ///< Twelve platforms at the end of a line: one end of #RailDesignType::TwoWayRoRo.
+	CompactTerminus, ///< Twelve platforms beside a line that splits in two.
+	TwoWayRoRo, ///< Twelve platforms that trains reach from both sides, and leave to both sides.
 	End, ///< End marker.
 };
 
 /** The choices for a layout. */
 struct RailDesignSpec {
+	static constexpr uint8_t FIXED_TRACKS = 12; ///< Number of platforms of the largest stations.
 	static constexpr uint8_t MAX_TRACKS = 8; ///< The highest number of platforms, per direction for #RailDesignType::DriveThrough.
 	static constexpr uint8_t MAX_LENGTH = 16; ///< The longest trains in tiles.
 
@@ -39,7 +48,12 @@ struct RailDesignSpec {
 	bool flipped = false; ///< Whether to build the mirror image.
 
 	bool IsValid() const;
+	bool IsStation() const;
+	bool IsFixed() const;
+	bool IsRouteEnd() const;
 	bool HasTracks() const;
+	uint8_t GetTracks() const;
+	bool ChangeTracks(int change);
 	bool HasLength() const;
 };
 
@@ -56,6 +70,7 @@ struct RailDesignTile {
 	TrackBits tracks{}; ///< Tracks to be built, also set for platforms.
 	bool platform = false; ///< Whether this is part of the station.
 	DiagDirection depot = DiagDirection::Invalid; ///< Direction of the exit of the depot, if there is one.
+	DiagDirection bridge = DiagDirection::Invalid; ///< Direction from here onto the bridge, if one begins here. There is a straight track as well.
 	std::vector<Signal> signals; ///< Signals to be built.
 };
 
@@ -68,14 +83,28 @@ struct RailDesignPort {
 	bool exit; ///< Whether trains can leave here.
 };
 
+/** A bridge of a layout. */
+struct RailDesignBridge {
+	int x1; ///< X offset of the northern end.
+	int y1; ///< Y offset of the northern end.
+	int x2; ///< X offset of the southern end.
+	int y2; ///< Y offset of the southern end.
+
+	/** Get the number of tiles between the ends. */
+	uint GetLength() const { return this->x2 - this->x1 + this->y2 - this->y1 - 1; }
+};
+
 /** A complete layout. */
 struct RailDesign {
 	std::vector<RailDesignTile> tiles; ///< All tiles, sorted by position.
 	std::vector<RailDesignPort> ports; ///< All connections.
+	std::vector<RailDesignBridge> bridges; ///< All bridges.
 	int width = 0; ///< Size in X direction.
 	int height = 0; ///< Size in Y direction.
 
 	const RailDesignTile *Find(int x, int y) const;
+	const RailDesignTile *FindNext(const RailDesignTile &tile, DiagDirection dir) const;
+	uint GetPlatformDistance(const RailDesignPort &port) const;
 };
 
 RailDesign GetRailDesign(const RailDesignSpec &spec);

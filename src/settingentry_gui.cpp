@@ -626,6 +626,10 @@ SettingsContainer &GetSettingsTree()
 				viewports->Add(new SettingEntry("gui.auto_scrolling"));
 				viewports->Add(new SettingEntry("gui.scroll_mode"));
 				viewports->Add(new SettingEntry("gui.map_3d"));
+				viewports->Add(new SettingEntry("gui.map_3d_look"));
+				viewports->Add(new SettingEntry("gui.map_3d_season"));
+				viewports->Add(new SettingEntry("gui.map_3d_time"));
+				viewports->Add(new SettingEntry("gui.map_3d_weather"));
 				viewports->Add(new SettingEntry("gui.smooth_scroll"));
 				/* While the horizontal scrollwheel scrolling is written as general code, only
 				 *  the cocoa (OSX) driver generates input for it.

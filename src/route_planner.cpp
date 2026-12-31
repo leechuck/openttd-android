@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "bridge_map.h"
+#include "rail_design_build.h"
 #include "cargotype.h"
 #include "command_func.h"
 #include "company_base.h"
@@ -251,16 +252,7 @@ int GameRouteLand::GetEdgeHeight(uint32_t cell, DiagDirection side)
  */
 std::optional<BridgeType> GameRouteLand::GetBridgeType(uint length) const
 {
-	std::optional<BridgeType> best;
-	auto is_better = [&](const BridgeSpec *a, const BridgeSpec *b) {
-		uint speed_a = std::min<uint>(a->speed, this->wanted_speed), speed_b = std::min<uint>(b->speed, this->wanted_speed);
-		return speed_a != speed_b ? speed_a > speed_b : a->price < b->price;
-	};
-	for (BridgeType type = 0; type < MAX_BRIDGES; type++) {
-		if (CheckBridgeAvailability(type, length).Failed()) continue;
-		if (!best.has_value() || is_better(GetBridgeSpec(type), GetBridgeSpec(*best))) best = type;
-	}
-	return best;
+	return GetRailBridgeType(length, this->wanted_speed);
 }
 
 std::span<const RouteSpan> GameRouteLand::GetBridges(uint32_t cell, DiagDirection dir)
@@ -588,6 +580,7 @@ void RoutePlanner::Change(RouteWeights weights, std::vector<uint32_t> pins, Rout
 	if (this->cargoes.None()) return;
 	this->weights = weights;
 	this->pins = std::move(pins);
+	if (layout.options.HasChosenEnd()) layout.tracks = RouteTracks::Two; // They have a way in and a way out.
 	this->layout = this->wanted = layout;
 	if (layout.tracks == RouteTracks::Automatic) this->layout.tracks = RouteTracks::Passing;
 	this->one_track.reset();
@@ -634,7 +627,7 @@ void RoutePlanner::Begin()
 			this->try_heads = true;
 			return;
 		}
-		if (!this->StartHeads(this->GetFirstHeadTracks())) this->problem = STR_ROUTE_PLANNER_NO_HEAD;
+		if (!this->StartHeads(this->GetFirstHeadTracks())) this->problem = this->layout.options.HasChosenEnd() ? STR_ROUTE_PLANNER_NO_CHOSEN_HEAD : STR_ROUTE_PLANNER_NO_HEAD;
 		return;
 	}
 	this->StartSingle();
@@ -717,7 +710,7 @@ std::vector<PlannedStop> RoutePlanner::FindExisting(size_t index, TrackUse use) 
 {
 	std::vector<PlannedStop> result;
 	const Place &place = this->places[index];
-	if (this->own == nullptr || this->layout.options.stations == RouteStations::New) return result;
+	if (this->own == nullptr || this->layout.options.stations == RouteStations::New || this->layout.options.ends[index].IsChosen()) return result;
 	/* When there is no room for more platforms, those that are there are better than another station. */
 	if (this->layout.options.stations == RouteStations::Extend && !this->FindExtensions(index, use).empty()) return result;
 	for (const Station *st : Station::Iterate()) {
@@ -754,7 +747,7 @@ std::vector<PlannedStop> RoutePlanner::FindExtensions(size_t index, TrackUse use
 {
 	std::vector<PlannedStop> result;
 	const Place &place = this->places[index];
-	if (this->own == nullptr || this->layout.options.stations == RouteStations::New) return result;
+	if (this->own == nullptr || this->layout.options.stations == RouteStations::New || this->layout.options.ends[index].IsChosen()) return result;
 	uint radius = _settings_game.station.modified_catchment ? CA_TRAIN : CA_UNMODIFIED;
 	for (const Station *st : Station::Iterate()) {
 		if (!IsNearPlace(st, place.industry, place.town)) continue;
@@ -1779,10 +1772,15 @@ void RoutePlanner::FindHeads(size_t index)
 		if (is_new) it->second = IsFreeTile(tile) && GetTileSlope(tile) == SLOPE_FLAT;
 		return it->second;
 	};
-	for (uint8_t length = LENGTH; length >= MIN_LENGTH && found.empty(); length--) {
-		for (uint8_t rotation = 0; rotation < 4; rotation++) {
-			RailDesignSpec spec{RailDesignType::Terminus, this->head_tracks, length, rotation, false};
+	const RouteEndStation &wanted = this->layout.options.ends[index];
+	const uint8_t wanted_length = this->layout.options.length;
+	for (uint8_t length = wanted_length > 0 ? wanted_length : LENGTH; length >= (wanted_length > 0 ? wanted_length : MIN_LENGTH) && found.empty(); length--) {
+		for (uint8_t rotation = 0; rotation < 8; rotation++) {
+			RailDesignSpec spec{wanted.IsChosen() ? wanted.type : RailDesignType::Terminus, wanted.platforms > 0 ? wanted.platforms : this->head_tracks, length, static_cast<uint8_t>(rotation % 4), rotation >= 4};
 			HeadShape shape = GetHeadShape(spec);
+			/* Trains keep to the right, so where they come and go at the same side it can't be mirrored. */
+			const bool through = shape.in.side != shape.out.side;
+			if (spec.flipped && !through) break;
 			uint reach = radius + std::max(shape.design.width, shape.design.height);
 			for (TileIndex tile : TileArea(place.area).Expand(reach)) {
 				TileIndex last = TileAddWrap(tile, shape.design.width - 1, shape.design.height - 1);
@@ -1796,7 +1794,7 @@ void RoutePlanner::FindHeads(size_t index)
 				stop.tile = TileAddXY(tile, shape.platform.x, shape.platform.y);
 				stop.axis = rotation % 2 == 0 ? Axis::X : Axis::Y;
 				stop.length = length;
-				stop.tracks = this->head_tracks;
+				stop.tracks = spec.GetTracks();
 				stop.industry = place.industry;
 				stop.town = place.town;
 				TileArea area = GetPlatformArea(stop);
@@ -1827,6 +1825,11 @@ void RoutePlanner::FindHeads(size_t index)
 				TileIndex port = TileAddXY(tile, shape.out.x, shape.out.y) + TileOffsByDiagDir(shape.out.side) * 4;
 				if (!IsValidTile(port)) continue;
 				int64_t score = DistanceManhattan(port, goal);
+				if (through) {
+					TileIndex entrance = TileAddXY(tile, shape.in.x, shape.in.y) + TileOffsByDiagDir(shape.in.side) * 4;
+					if (!IsValidTile(entrance)) continue;
+					score = (score + DistanceManhattan(entrance, goal)) / 2;
+				}
 				if (place.town != TownID::Invalid()) score -= std::min(most, 400U) / 4;
 				uint rows = this->GetRoomRows();
 				score += static_cast<int64_t>(rows - GetStationRoom(area, stop.axis, rows).size() / length) * ROOM_DETOUR;
@@ -1844,9 +1847,30 @@ void RoutePlanner::FindHeads(size_t index)
 	result.clear();
 	for (const auto &[score, amount, stop] : found) {
 		if (result.size() >= MAX_PLATFORMS) break;
-		if (std::ranges::any_of(result, [&stop](const PlannedStop &r) { return r.design.rotation == stop.design.rotation && DistanceManhattan(r.tile, stop.tile) < 4; })) continue;
+		if (std::ranges::any_of(result, [&stop](const PlannedStop &r) { return r.design.rotation == stop.design.rotation && r.design.flipped == stop.design.flipped && DistanceManhattan(r.tile, stop.tile) < 4; })) continue;
 		result.push_back(stop);
 	}
+}
+
+/**
+ * Look whether there is room for a station.
+ * @param index For which end of the line.
+ * @param end The station.
+ * @param length Length of the platforms, or 0 for what fits.
+ * @return A place for it, if there is one.
+ */
+std::optional<PlannedStop> RoutePlanner::FindRoom(size_t index, const RouteEndStation &end, uint8_t length)
+{
+	if (this->cargoes.None() || this->railtype == INVALID_RAILTYPE) return std::nullopt;
+	this->search.reset(); // This one is not for a line.
+	AutoRestoreBackup cur_company(_current_company, _local_company);
+	this->layout.options.ends[index] = end;
+	this->layout.options.length = length;
+	this->head_tracks = this->GetFirstHeadTracks();
+	this->FindHeads(index);
+	this->head_tracks = 0;
+	if (this->heads[index].empty()) return std::nullopt;
+	return this->heads[index].front();
 }
 
 /** Get a connection of a station for the search. */
@@ -2090,7 +2114,8 @@ bool RoutePlanner::NextStage(RouteStatus status)
 
 	const TrainPlan &best = this->plan->trains.front();
 	bool full = this->layout.trains > 0 ? this->layout.trains > best.max_trains : best.trains + 1 >= best.max_trains;
-	if (!worse && full && this->layout.options.platforms == 0 && tracks > 0 && tracks < MAX_HEAD_TRACKS && this->StartHeads(tracks + 1)) return false;
+	bool can_grow = this->layout.options.platforms == 0 && std::ranges::any_of(this->layout.options.ends, [](const RouteEndStation &e) { return e.platforms == 0; });
+	if (!worse && full && can_grow && tracks > 0 && tracks < MAX_HEAD_TRACKS && this->StartHeads(tracks + 1)) return false;
 	return done(STR_NULL);
 }
 
@@ -2253,16 +2278,19 @@ void RoutePlanner::FinishTwo()
 	for (size_t i : {0, 1}) {
 		const PlannedStop &begin = i == 0 ? this->line.from : this->line.to, &end = i == 0 ? this->line.to : this->line.from;
 		/* From the platform through the crossover, and the same at the other end. */
-		static constexpr uint HEAD_TILES = 5;
-		auto count = [](const PlannedStop &stop) { return stop.kind == PlannedStop::Kind::Head ? HEAD_TILES : 1; };
+		auto count = [](const PlannedStop &stop, bool arrive) {
+			if (stop.kind != PlannedStop::Kind::Head) return 1U;
+			HeadShape shape = GetHeadShape(stop.design);
+			return shape.design.GetPlatformDistance(arrive ? shape.in : shape.out);
+		};
 		auto side = [](std::span<const RoutePiece> pieces, bool last) {
 			if (pieces.empty()) return DiagDirection::NE;
 			return last ? TrackdirToExitdir(pieces.back().trackdir) : ReverseDiagDir(TrackdirToExitdir(ReverseTrackdir(pieces.front().trackdir)));
 		};
-		for (uint n = 0; n < count(begin); n++) ways[i].push_back(MakeFlatPiece(this->railtype, side(this->lines[i].pieces, false)));
+		for (uint n = 0; n < count(begin, false); n++) ways[i].push_back(MakeFlatPiece(this->railtype, side(this->lines[i].pieces, false)));
 		this->AddLine(result, this->lines[i], &ways[i], nullptr);
 		if (i == 0) result.track.first = result.track.pieces.size();
-		for (uint n = 0; n < count(end) + 1U; n++) ways[i].push_back(MakeFlatPiece(this->railtype, side(this->lines[i].pieces, true)));
+		for (uint n = 0; n < count(end, true) + 1U; n++) ways[i].push_back(MakeFlatPiece(this->railtype, side(this->lines[i].pieces, true)));
 	}
 	this->line.there = MakeRouteSteps(ways[0]);
 	this->line.back = MakeRouteSteps(ways[1]);

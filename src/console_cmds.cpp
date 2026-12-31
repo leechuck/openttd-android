@@ -13,6 +13,7 @@
 #include "debug.h"
 #include "engine_func.h"
 #include "industry.h"
+#include "town.h"
 #include "landscape.h"
 #include "saveload/saveload_func.h"
 #include "network/core/network_game_info.h"
@@ -37,6 +38,7 @@
 #include "company_func.h"
 #include "core/backup_type.hpp"
 #include "route_planner.h"
+#include "overtaking.h"
 #include "train_planner_build.h"
 #include "train_route.h"
 #include "trouble.h"
@@ -49,6 +51,7 @@
 #include "engine_base.h"
 #include "road.h"
 #include "rail.h"
+#include "rail_design_build.h"
 #include "game/game.hpp"
 #include "3rdparty/fmt/chrono.h"
 #include "company_cmd.h"
@@ -1522,6 +1525,18 @@ static bool ConPlanTrains(std::span<std::string_view> argv)
 	return true;
 }
 
+/** Build all ready-made layouts. @copydoc IConsoleCmdProc */
+static bool ConTestRailDesigns(std::span<std::string_view> argv)
+{
+	auto length = argv.size() == 2 ? ParseInteger(argv[1]) : std::nullopt;
+	if (!length.has_value()) {
+		IConsolePrint(CC_HELP, "Build all ready-made layouts wherever there is room, for testing. Usage: 'test_rail_designs <length>'.");
+		return true;
+	}
+	TestRailDesigns(RAILTYPE_RAIL, static_cast<uint8_t>(*length));
+	return true;
+}
+
 /** Search for a new railway line. @copydoc IConsoleCmdProc */
 static bool ConFindRoute(std::span<std::string_view> argv)
 {
@@ -1575,7 +1590,7 @@ static bool ConBuildRoutes(std::span<std::string_view> argv)
 {
 	if (argv.size() < 2) {
 		IConsolePrint(CC_HELP, "Build railway lines between industries or towns, with trains. Usage: 'build_routes <number> [<company>] [towns|industries|served] [one|passing|two|auto] [<trains>] [<reuse>] [<room>] [<industry> <industry>]'.");
-		IConsolePrint(CC_HELP, "Anywhere: 'signals=<tiles>', 'platforms=<number>', 'passing=<number>', 'stations=extend|new', 'crossings=apart', 'depot=new|old'.");
+		IConsolePrint(CC_HELP, "Anywhere: 'signals=<tiles>', 'platforms=<number>', 'passing=<number>', 'stations=extend|new', 'crossings=apart', 'depot=new|old', 'from|to=<layout>[:<platforms>]', 'length=<tiles>'.");
 		IConsolePrint(CC_HELP, "Changing the company is only possible in single player. Use 'plan_trains' to see how the trains are doing.");
 		return true;
 	}
@@ -1597,6 +1612,16 @@ static bool ConBuildRoutes(std::span<std::string_view> argv)
 			o.passing = static_cast<uint8_t>(ParseInteger(value).value_or(0));
 		} else if (name == "stations") {
 			o.stations = value == "new" ? RouteStations::New : value == "extend" ? RouteStations::Extend : RouteStations::Existing;
+		} else if (name == "from" || name == "to") {
+			/* The number of the layout and of platforms, like "1:4". */
+			size_t colon = value.find(':');
+			auto type = ParseInteger(value.substr(0, colon));
+			if (!type.has_value() || !RailDesignSpec{static_cast<RailDesignType>(*type)}.IsRouteEnd()) return false;
+			RouteEndStation &end = o.ends[name == "to" ? 1 : 0];
+			end.type = static_cast<RailDesignType>(*type);
+			if (colon != std::string_view::npos) end.platforms = static_cast<uint8_t>(ParseInteger(value.substr(colon + 1)).value_or(0));
+		} else if (name == "length") {
+			o.length = static_cast<uint8_t>(ParseInteger(value).value_or(0));
 		} else if (name == "crossings") {
 			o.crossings = value == "apart" ? RouteCrossings::Apart : RouteCrossings::Automatic;
 		} else if (name == "depot") {
@@ -1620,10 +1645,14 @@ static bool ConBuildRoutes(std::span<std::string_view> argv)
 		IConsolePrint(CC_ERROR, "This needs a company.");
 		return true;
 	}
-	/* Between two industries, by their numbers. */
+	/* Between two industries by their numbers, or towns like "town3". */
 	std::pair<TileIndex, TileIndex> places{INVALID_TILE, INVALID_TILE};
 	if (argv.size() > 9) {
 		auto get_tile = [](std::string_view arg) {
+			if (arg.starts_with("town")) {
+				const Town *t = Town::GetIfValid(static_cast<TownID>(ParseInteger(arg.substr(4)).value_or(0xFFFF)));
+				return t != nullptr ? RoutePlanner::FindPlace(t->xy, true) : INVALID_TILE;
+			}
 			const Industry *ind = Industry::GetIfValid(static_cast<IndustryID>(ParseInteger(arg).value_or(0xFFFF)));
 			if (ind == nullptr) return INVALID_TILE;
 			for (TileIndex tile : ind->location) {
@@ -1678,6 +1707,26 @@ static bool ConWhatIsWrong(std::span<std::string_view> argv)
 		if (company.has_value() && Company::IsValidID(static_cast<CompanyID>(*company))) SetLocalCompany(static_cast<CompanyID>(*company));
 	}
 	ConsoleWhatIsWrong(_local_company, argv.size() > 2 && argv[2] == "help");
+	if (_local_company != old_company) SetLocalCompany(old_company);
+	return true;
+}
+
+/** Show where a second track would let fast trains pass. @copydoc IConsoleCmdProc */
+static bool ConOvertaking(std::span<std::string_view> argv)
+{
+	if (argv.empty() || argv.size() > 3) {
+		IConsolePrint(CC_HELP, "Show where a second track would let fast trains pass slow ones. Usage: 'overtaking [<company> [build|force]]'.");
+		IConsolePrint(CC_HELP, "With 'force' it is built for trains of any speed. Changing the company is only possible in single player.");
+		return true;
+	}
+	/* A script may run this in the middle of a tick, when it is nobody's turn. */
+	AutoRestoreBackup current_company(_current_company, _local_company);
+	const CompanyID old_company = _local_company;
+	if (argv.size() > 1 && !_networking) {
+		auto company = ParseInteger(argv[1]);
+		if (company.has_value() && Company::IsValidID(static_cast<CompanyID>(*company))) SetLocalCompany(static_cast<CompanyID>(*company));
+	}
+	if (Company::IsValidID(_local_company)) ConsoleOvertaking(argv.size() > 2, argv.size() > 2 && argv[2] == "force");
 	if (_local_company != old_company) SetLocalCompany(old_company);
 	return true;
 }
@@ -3230,10 +3279,12 @@ void IConsoleStdLibRegister()
 	IConsole::CmdRegister("reload_ai",               ConReloadAI);
 	IConsole::CmdRegister("rescan_ai",               ConRescanAI);
 	IConsole::CmdRegister("plan_trains",             ConPlanTrains);
+	IConsole::CmdRegister("overtaking",              ConOvertaking);
 	IConsole::CmdRegister("build_routes",            ConBuildRoutes);
 	IConsole::CmdRegister("fail_route",              ConFailRoute);
 	IConsole::CmdRegister("train_routes",            ConTrainRoutes);
 	IConsole::CmdRegister("what_is_wrong",           ConWhatIsWrong);
+	IConsole::CmdRegister("test_rail_designs",       ConTestRailDesigns);
 	IConsole::CmdRegister("find_route",              ConFindRoute);
 	IConsole::CmdRegister("start_ai",                ConStartAI);
 	IConsole::CmdRegister("stop_ai",                 ConStopAI);

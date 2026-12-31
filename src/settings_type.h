@@ -219,6 +219,7 @@ struct GUISettings {
 	bool lost_vehicle_warn; ///< if a vehicle can't find its destination, show a warning
 	OrderReviewSystem order_review_system; ///< perform order reviews on vehicles
 	bool trouble_marks; ///< mark trains and stations that need attention on the map
+	uint8_t first_game_step; ///< how far the player is in the guided first game, see #FirstGameStep
 	bool vehicle_income_warn; ///< if a vehicle isn't generating income, show a warning
 	bool old_vehicle_warn; ///< if a vehicle is getting old, show a warning
 	bool show_finances; ///< show finances at end of year
@@ -234,6 +235,10 @@ struct GUISettings {
 	ViewportScrollMode scroll_mode; ///< viewport scroll mode
 	bool smooth_scroll; ///< smooth scroll viewports
 	bool map_3d; ///< draw the main map in 3D, if possible
+	uint8_t map_3d_look; ///< look of the map in 3D: 0=simple, 1=detailed, 2=detailed with all effects
+	uint8_t map_3d_season; ///< season with the detailed look, see #Scenery3D::Season
+	uint8_t map_3d_time; ///< time of the day with the detailed look, see #Scenery3D::Time
+	uint8_t map_3d_weather; ///< weather with the detailed look, see #Scenery3D::Weather
 	bool measure_tooltip; ///< show a permanent tooltip when dragging tools
 	uint8_t liveries; ///< options for displaying company liveries, 0=none, 1=self, 2=all
 	bool prefer_teamchat; ///< choose the chat message target with \<ENTER\>, true=all clients, false=your team

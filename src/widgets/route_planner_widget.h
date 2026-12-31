@@ -29,10 +29,10 @@ enum RoutePlannerWidgets : WidgetID {
 	WID_RP_LEFT_SEL, ///< Either the bars or the other options.
 	WID_RP_OPTION_PASSING, ///< Number of passing places.
 	WID_RP_OPTION_SIGNALS, ///< Distance between signals.
-	WID_RP_OPTION_PLATFORMS, ///< Number of platforms.
 	WID_RP_OPTION_STATIONS, ///< Which stations to use.
 	WID_RP_OPTION_CROSSINGS, ///< How to cross other track.
 	WID_RP_OPTION_DEPOT, ///< Which depot to use.
+	WID_RP_ENDS, ///< Choose the stations at both ends.
 	WID_RP_OPTIONS_RESET, ///< Everything as it was at first.
 	WID_RP_TITLE, ///< What is carried.
 	WID_RP_CARGO_CHANGE, ///< Choose another cargo.

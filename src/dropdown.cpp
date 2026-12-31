@@ -345,6 +345,19 @@ struct DropdownWindow : Window {
 
 		/* If the dropdown is positioned above the parent widget, start selection at the bottom. */
 		if (this->above) this->vscroll->SetPosition(INT_MAX);
+
+		/* What is selected has to be visible. */
+		int y = 0;
+		for (const auto &item : this->list) {
+			if (!this->FilterByText(*item)) continue;
+			int height = item->Height();
+			if (item->result == this->selected_result && item->Selectable()) {
+				this->vscroll->ScrollTowards(y + height - 1);
+				this->vscroll->ScrollTowards(y);
+				break;
+			}
+			y += height;
+		}
 	}
 
 	void UpdateWidgetSize(WidgetID widget, Dimension &size, [[maybe_unused]] const Dimension &padding, [[maybe_unused]] Dimension &fill, [[maybe_unused]] Dimension &resize) override

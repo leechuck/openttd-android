@@ -9,6 +9,8 @@
 
 #include "stdafx.h"
 #include "error.h"
+#include "first_game.h"
+#include "touch_func.h"
 #include "gui.h"
 #include "window_gui.h"
 #include "window_func.h"
@@ -244,6 +246,9 @@ struct SelectGameWindow : public Window {
 
 	void OnInit() override
 	{
+		/* It explains the large buttons. */
+		this->SetWidgetDisabledState(WID_SGI_FIRST_GAME, !_touch.ui);
+
 		bool missing_sprites = _missing_extra_graphics > 0 && !IsReleasedVersion();
 		this->GetWidget<NWidgetStacked>(WID_SGI_BASESET_SELECTION)->SetDisplayedPlane(missing_sprites ? 0 : SZSP_NONE);
 
@@ -289,6 +294,10 @@ struct SelectGameWindow : public Window {
 				} else {
 					ShowGenerateLandscape();
 				}
+				break;
+			case WID_SGI_FIRST_GAME:
+				_is_network_server = false;
+				StartFirstGame();
 				break;
 			case WID_SGI_LOAD_GAME:
 				_is_network_server = false;
@@ -345,6 +354,7 @@ static constexpr std::initializer_list<NWidgetPart> _nested_select_game_widgets 
 #endif
 			/* Single player */
 			NWidget(NWID_VERTICAL), SetPIP(0, WidgetDimensions::unscaled.vsep_normal, 0),
+				NWidget(WWT_PUSHIMGTEXTBTN, Colours::Orange, WID_SGI_FIRST_GAME), SetToolbarMinimalSize(1), SetSpriteStringTip(SPR_IMG_GOAL, STR_INTRO_FIRST_GAME, STR_INTRO_TOOLTIP_FIRST_GAME), SetAlignment({AlignmentH::Start, AlignmentV::Middle}), SetFill(1, 0),
 				NWidget(WWT_PUSHIMGTEXTBTN, Colours::Orange, WID_SGI_GENERATE_GAME), SetToolbarMinimalSize(1), SetSpriteStringTip(SPR_IMG_LANDSCAPING, STR_INTRO_NEW_GAME, STR_INTRO_TOOLTIP_NEW_GAME), SetAlignment({AlignmentH::Start, AlignmentV::Middle}), SetFill(1, 0),
 				NWidget(WWT_PUSHIMGTEXTBTN, Colours::Orange, WID_SGI_PLAY_HEIGHTMAP), SetToolbarMinimalSize(1), SetSpriteStringTip(SPR_IMG_SHOW_COUNTOURS, STR_INTRO_PLAY_HEIGHTMAP, STR_INTRO_TOOLTIP_PLAY_HEIGHTMAP), SetAlignment({AlignmentH::Start, AlignmentV::Middle}), SetFill(1, 0),
 				NWidget(WWT_PUSHIMGTEXTBTN, Colours::Orange, WID_SGI_PLAY_SCENARIO), SetToolbarMinimalSize(1), SetSpriteStringTip(SPR_IMG_SUBSIDIES, STR_INTRO_PLAY_SCENARIO, STR_INTRO_TOOLTIP_PLAY_SCENARIO), SetAlignment({AlignmentH::Start, AlignmentV::Middle}), SetFill(1, 0),

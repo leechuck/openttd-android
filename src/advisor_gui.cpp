@@ -20,6 +20,7 @@
 #include "misc/history_type.hpp"
 #include "openttd.h"
 #include "order_base.h"
+#include "overtaking.h"
 #include "palette_func.h"
 #include "rail_map.h"
 #include "settings_type.h"
@@ -58,7 +59,7 @@ static constexpr size_t MAX_SAME_ADVICE = 4; ///< Never show more suggestions of
 struct ReportLine {
 	std::string text; ///< The text to show.
 	std::optional<int> bar = std::nullopt; ///< Percentage to show as a bar.
-	std::variant<std::monostate, StationID, VehicleID, IndustryID, TileIndex, Trouble, TrainRoute> target{}; ///< What to show when clicking the line.
+	std::variant<std::monostate, StationID, VehicleID, IndustryID, TileIndex, Trouble, TrainRoute, OvertakingPlan> target{}; ///< What to show when clicking the line.
 	bool heading = false; ///< Whether something new starts here.
 
 	int top = 0; ///< Position within the report.
@@ -512,6 +513,8 @@ struct ReportWindow : Window {
 		} else if (const TileIndex *track = std::get_if<TileIndex>(&it->target); track != nullptr) {
 			ScrollMainWindowToTile(*track);
 			ShowTrainPlanner(*track);
+		} else if (const OvertakingPlan *lane = std::get_if<OvertakingPlan>(&it->target); lane != nullptr) {
+			ShowOvertakingWindow(*lane);
 		} else if (const TrainRoute *route = std::get_if<TrainRoute>(&it->target); route != nullptr) {
 			auto train = std::ranges::find_if(route->trains, [](VehicleID id) { return Train::IsValidID(id); });
 			if (train != route->trains.end()) ShowRouteWindow(*train);
@@ -527,16 +530,53 @@ struct ReportWindow : Window {
 
 /** Window with suggestions; it only looks for them when asked. */
 struct AdvisorWindow : ReportWindow {
+	OvertakingPlanner lanes; ///< Looks for places where fast trains should pass slow ones.
+	bool looking = false; ///< Whether it still does.
+
 	AdvisorWindow(WindowDesc &desc) : ReportWindow(desc)
 	{
 		this->Init(0);
+		this->Look();
+	}
+
+	/** Look for everything again. */
+	void Look()
+	{
 		this->SetReport(GetAdvice());
+		this->lanes.Start();
+		this->looking = true;
+		this->ReplaceNothing(STR_ADVISOR_NOTHING, STR_ADVISOR_LOOKING);
+	}
+
+	/** Change the only line when there is no suggestion. */
+	void ReplaceNothing(StringID from, StringID to)
+	{
+		if (this->report.size() != 1 || this->report.front().text != GetString(from)) return;
+		this->report.front().text = GetString(to);
+		this->Layout();
+		this->SetDirty();
+	}
+
+	/** The search for a second track takes longer than the rest. */
+	void OnRealtimeTick([[maybe_unused]] uint delta_ms) override
+	{
+		if (!this->looking || !this->lanes.Step(std::chrono::milliseconds(8))) return;
+		this->looking = false;
+		this->ReplaceNothing(STR_ADVISOR_LOOKING, STR_ADVISOR_NOTHING);
+		if (!this->lanes.GetPlan().has_value()) return;
+		const OvertakingPlan &plan = *this->lanes.GetPlan();
+		if (!Train::IsValidID(plan.fast) || !Train::IsValidID(plan.slow)) return;
+		Report report = std::move(this->report);
+		std::erase_if(report, [](const ReportLine &line) { return line.text == GetString(STR_ADVISOR_NOTHING); });
+		report.insert(report.begin(), {.text = GetString(STR_ADVISOR_OVERTAKING, plan.fast, plan.slow), .target = plan, .heading = true});
+		this->SetReport(std::move(report));
+		this->SetDirty();
 	}
 
 	void OnClick(Point pt, WidgetID widget, int click_count) override
 	{
 		if (widget == WID_AD_REFRESH) {
-			this->SetReport(GetAdvice());
+			this->Look();
 			return;
 		}
 		this->ReportWindow::OnClick(pt, widget, click_count);

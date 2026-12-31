@@ -12,6 +12,7 @@
 #include "../3rdparty/catch2/catch.hpp"
 
 #include "../view3d.h"
+#include "../timer/timer_game_tick.h"
 
 #include "../safeguards.h"
 
@@ -104,4 +105,129 @@ TEST_CASE("3D camera - turning the fingers clockwise turns the map clockwise")
 	float x, y;
 	REQUIRE(c.Project(p, x, y));
 	CHECK(x > 510);
+}
+
+using namespace Detailed3D;
+
+TEST_CASE("3D lens - reconstruct focal and off-axis depth from the projection")
+{
+	for (float distance : {Camera3D::MIN_DISTANCE, 22.0f, Camera3D::MAX_DISTANCE}) {
+		for (auto [w, h] : {std::pair{1800, 1200}, {900, 600}, {800, 1200}}) {
+			Camera3D c = MakeCamera(w, h, distance, 1.2f);
+			Mat4 m = c.ViewProjection();
+			Vec3 forward = (c.target - c.Eye()).Normalized();
+			for (float factor : {0.6f, 1.0f, 1.6f}) {
+				Vec3 p = c.Eye() + forward * (distance * factor);
+				if (factor != 1.0f) p = p + forward.Cross({0, 0, 1}) * (distance * 0.08f);
+				float clip_z = m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14];
+				float clip_w = m[3] * p.x + m[7] * p.y + m[11] * p.z + m[15];
+				float depth = (clip_z / clip_w + 1) * 0.5f;
+				REQUIRE(depth > 0);
+				REQUIRE(depth < 1);
+				float z = c.NearPlane() * c.FarPlane() / (c.FarPlane() - depth * (c.FarPlane() - c.NearPlane()));
+				CHECK(z == Approx(distance * factor).epsilon(0.0001));
+			}
+		}
+	}
+}
+
+TEST_CASE("3D scenery - grazing and walking use simulation ticks")
+{
+	struct RestoreTick {
+		TimerGameTick::TickCounter tick = TimerGameTick::counter;
+		~RestoreTick() { TimerGameTick::counter = tick; }
+	} restore;
+	Vec3 point = _view3d.camera.Eye();
+	for (auto kind : {Activity3D::Kind::Pasture, Activity3D::Kind::Pavement}) {
+		std::vector<Activity3D> activity{{kind,point,8317,true}};
+		Mesh3D initial, paused, moved, steam;
+		TimerGameTick::counter = 30;
+		DrawActivity3D(activity, point, initial, steam);
+		DrawActivity3D(activity, point, paused, steam);
+		TimerGameTick::counter += 58;
+		DrawActivity3D(activity, point, moved, steam);
+		REQUIRE_FALSE(initial.empty());
+		REQUIRE(initial.size() % 4 == 0);
+		REQUIRE(initial.size() == paused.size());
+		REQUIRE(initial.size() == moved.size());
+		auto same = [](const Vertex3D &a, const Vertex3D &b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
+		CHECK(std::equal(initial.begin(), initial.end(), paused.begin(), same));
+		CHECK_FALSE(std::equal(initial.begin(), initial.end(), moved.begin(), same));
+		CHECK(steam.empty());
+	}
+}
+
+TEST_CASE("View3D seasons - petals and fallen leaves")
+{
+	Vec3 point = _view3d.camera.Eye();
+	Mesh3D mesh, steam;
+	std::vector<Activity3D> trees{{Activity3D::Kind::FloweringTree,point,33,false}};
+	for (float month : {0.f,3.5f,6.5f,9.5f}) {
+		mesh.clear();
+		DrawActivity3D(trees,point,mesh,steam,Season3D::At(month));
+		CHECK(mesh.empty() == (month == 0.f || month == 6.5f));
+		CHECK(mesh.size()%4 == 0);
+	}
+}
+
+TEST_CASE("View3D seasons - calendar landmarks and year rollover")
+{
+	CHECK(Season3D::At(3.5f).blossom == Approx(1));
+	CHECK(Season3D::At(6.5f).summer == Approx(1));
+	CHECK(Season3D::At(9.5f).autumn == Approx(1));
+	CHECK(Season3D::At(0).bare == Approx(1));
+	CHECK(Season3D::At(12).bare == Approx(Season3D::At(0).bare));
+	for (int i = 0; i <= 366; ++i) {
+		auto season = Season3D::At(i*12.f/366);
+		for (float weight : {season.blossom,season.summer,season.autumn,season.bare}) {
+			CHECK(weight >= 0);
+			CHECK(weight <= 1);
+		}
+	}
+}
+
+TEST_CASE("View3D scenery - overrides leave the automatic clocks independent")
+{
+	Scenery3D scene;
+	Scenery3D::Conditions front{0.6f, 0.3f, 0.2f, 0.f, 0.4f};
+	CHECK(scene.Month(8.7f) == Approx(8.7f));
+	CHECK(scene.Phase(0.61f) == Approx(0.61f));
+	CHECK(scene.Resolve(front).wet == Approx(front.wet));
+
+	scene.season = Scenery3D::Season::Spring;
+	CHECK(Season3D::At(scene.Month(0)).blossom == Approx(1));
+	scene.season = Scenery3D::Season::Autumn;
+	CHECK(Season3D::At(scene.Month(0)).autumn == Approx(1));
+	scene.season = Scenery3D::Season::Summer;
+	scene.time = Scenery3D::Time::Sunrise;
+	auto sunrise = scene.Phase(0);
+	scene.time = Scenery3D::Time::Sunset;
+	CHECK(sunrise > 0.5f);
+	CHECK(sunrise + scene.Phase(0) == Approx(1));
+	scene.time = Scenery3D::Time::Night;
+	scene.weather = Scenery3D::Weather::Snow;
+	CHECK(scene.Phase(0) == Approx(0.5f));
+	CHECK(Season3D::At(scene.Month(0)).summer == Approx(1));
+	CHECK(scene.Resolve(front).winter == 1);
+	CHECK(scene.Resolve(front).shower == 1);
+	CHECK(scene.Resolve(front).wet == 0);
+
+	front.winter = 1;
+	scene.season = Scenery3D::Season::Winter;
+	scene.time = Scenery3D::Time::Day;
+	scene.weather = Scenery3D::Weather::Rain;
+	CHECK(scene.Phase(0.5f) == Approx(0.1f));
+	CHECK(Season3D::At(scene.Month(6)).bare == Approx(1));
+	CHECK(scene.Resolve(front).winter == 0);
+	CHECK(scene.Resolve(front).wet == 1);
+	scene.weather = Scenery3D::Weather::Clear;
+	CHECK(scene.Resolve(front).winter == 1);
+	CHECK(scene.Resolve(front).shower == 0);
+	scene.weather = Scenery3D::Weather::Cloudy;
+	CHECK(scene.Resolve(front).cloud == 1);
+	CHECK(scene.Resolve(front).shower == 0);
+	scene.weather = Scenery3D::Weather::Mist;
+	CHECK(scene.Resolve(front).mist == 1);
+	scene.weather = Scenery3D::Weather::Automatic;
+	CHECK(scene.Resolve(front).shower == Approx(front.shower));
 }

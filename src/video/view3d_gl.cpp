@@ -7,6 +7,7 @@
 
 /** @file view3d_gl.cpp Draws the main map in 3D with OpenGL ES 3.0. */
 
+#include "../first_game.h"
 #include "../stdafx.h"
 
 #define GL_GLEXT_PROTOTYPES
@@ -452,6 +453,16 @@ static void DrawBuffer(const Buffer3D &buffer)
 	_glDrawElements(GL_TRIANGLES, buffer.quads * 6, GL_UNSIGNED_INT, nullptr);
 }
 
+/** Whether the detailed look can be used. */
+enum class DetailedState : uint8_t {
+	Unused, ///< It was not tried yet.
+	Ready, ///< It is loaded.
+	Unusable, ///< The driver can't do it.
+};
+
+static DetailedState _detailed_state = DetailedState::Unused;
+static GetOGLProcAddressProc _get_proc = nullptr; ///< Looks up the functions of OpenGL.
+
 /**
  * Prepare for drawing the map in 3D in the current context.
  * @param get_proc Function to look up the functions of OpenGL.
@@ -459,6 +470,8 @@ static void DrawBuffer(const Buffer3D &buffer)
  */
 bool View3DInit(GetOGLProcAddressProc get_proc)
 {
+	_get_proc = get_proc;
+	_detailed_state = DetailedState::Unused;
 	bool complete = true;
 #define GL(function) _ ## function = reinterpret_cast<decltype(_ ## function)>(get_proc(#function)); complete &= _ ## function != nullptr;
 	GL_FUNCTIONS(GL)
@@ -513,6 +526,8 @@ bool View3DInit(GetOGLProcAddressProc get_proc)
 void View3DContextLost()
 {
 	_view3d.available = false;
+	_view3d.detailed = false;
+	Detailed3D::ContextLost();
 	_r = Renderer3D{};
 }
 
@@ -618,6 +633,7 @@ static void CollectLabels()
 	}
 	if (_display_opt.Test(DisplayOption::ShowTownNames)) {
 		for (const Town *t : Town::Iterate()) {
+			if (IsFirstGamePinTown(t->index)) continue; // Is a hint below.
 			add(Label3D::Type::Town, t->index.base(), TileX(t->xy) + 0.5f, TileY(t->xy) + 0.5f, 1.8f, {0x26343A}, [t] { return t->GetCachedName(); });
 		}
 	}
@@ -628,7 +644,11 @@ static void CollectLabels()
 		}
 	}
 
-	auto is_mark = [](const Label3D &l) { return l.type == Label3D::Type::TrainTrouble || l.type == Label3D::Type::StationTrouble; };
+	for (TileIndex tile : GetFirstGamePins()) {
+		add(Label3D::Type::Hint, tile.base(), TileX(tile) + 0.5f, TileY(tile) + 0.5f, 1.5f * std::max(1.0f, c.distance / 24), {0xB85A00}, [tile] { return GetFirstGamePinName(tile); });
+	}
+
+	auto is_mark = [](const Label3D &l) { return l.type == Label3D::Type::Hint || l.type == Label3D::Type::TrainTrouble || l.type == Label3D::Type::StationTrouble; };
 	for (const Trouble &t : GetTroubleMarks()) {
 		static constexpr Colour3D RED{0xD5342B};
 		auto text = [] { return GetString(STR_TROUBLE_MARK); };
@@ -757,10 +777,44 @@ static void FreeMap()
 	ResetMeshes3D();
 }
 
+/** Change to the look that was chosen in the settings. The detailed one is only loaded when it is used. */
+static void ChooseLook()
+{
+	bool wanted = _settings_client.gui.map_3d_look != 0 && _detailed_state != DetailedState::Unusable;
+	if (wanted == _view3d.detailed) return;
+	if (wanted && _detailed_state == DetailedState::Unused) {
+		GLint unpack_row = 0;
+		_glGetIntegerv(GL_UNPACK_ROW_LENGTH, &unpack_row);
+		_glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+		bool usable = Detailed3D::Init(_get_proc);
+		_glPixelStorei(GL_UNPACK_ROW_LENGTH, unpack_row);
+		_detailed_state = usable ? DetailedState::Ready : DetailedState::Unusable;
+		if (!usable) {
+			Debug(Facility::Driver, Severity::Error, "3D view: the detailed look can't be used with this OpenGL driver");
+			return;
+		}
+	}
+	if (wanted) {
+		FreeMap();
+		_r.drawing = false;
+	} else {
+		Detailed3D::Leave();
+	}
+	_view3d.detailed = wanted;
+	Camera3D &c = _view3d.camera;
+	c.min_distance = wanted ? Camera3D::MIN_DISTANCE_DETAILED : Camera3D::MIN_DISTANCE;
+	c.distance = std::max(c.distance, c.min_distance);
+}
+
 /** Get everything from the game that is needed for drawing. The game must be waiting. */
 void View3DPrepare()
 {
 	if (!_r.ready) return;
+	ChooseLook();
+	if (_view3d.detailed) {
+		Detailed3D::Prepare();
+		return;
+	}
 	bool was_drawing = std::exchange(_r.drawing, IsMainView3D());
 	if (!_r.drawing) return;
 	if (HasModalProgress() || _switch_mode != SwitchMode::None) {
@@ -872,6 +926,7 @@ static void DrawShadows()
  */
 bool View3DPaint()
 {
+	if (_view3d.detailed) return Detailed3D::Paint();
 	if (!_r.ready || !_r.drawing) return false;
 
 	_glDisable(GL_BLEND);

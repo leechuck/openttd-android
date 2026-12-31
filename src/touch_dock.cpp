@@ -11,6 +11,7 @@
 #include "touch_dock.h"
 #include "advisor_gui.h"
 #include "company_func.h"
+#include "first_game.h"
 #include "gfx_func.h"
 #include "gui.h"
 #include "openttd.h"
@@ -262,6 +263,7 @@ void DrawPhoneToolbar(const Rect &r)
 	int space = TouchDp(4);
 	for (const auto &[icon, active] : buttons) {
 		Rect button = r.WithX(x, x + width - 1);
+		if (icon == TouchIcon::Fast && !active && HasFirstGameHint(FirstGameHint::Faster)) DrawTouchPanel(button.Shrink(space), TouchDp(11), TouchTheme::HINT);
 		if (active) DrawTouchPanel(button.Shrink(space), TouchDp(11), TouchTheme::ACCENT);
 		DrawTouchIcon(button.Shrink((width - TouchDp(24)) / 2, (r.Height() - TouchDp(24)) / 2), icon, active ? TouchTheme::WHITE : TouchTheme::INK);
 		x += width;
@@ -366,7 +368,8 @@ struct TouchSheetWindow : Window {
 			Rect tile = this->GetTile(i).Shrink(TouchDp(3));
 			const SheetItem *item = this->GetItem(i);
 			bool grey = IsUnavailable(item);
-			DrawTouchPanel(tile, TouchDp(13), TouchTheme::TILE);
+			bool hint = item != nullptr && item->text == STR_DOCK_NEW_ROUTE && HasFirstGameHint(FirstGameHint::NewRoute);
+			DrawTouchPanel(tile, TouchDp(13), hint ? TouchTheme::HINT : TouchTheme::TILE);
 			TouchIcon icon = item != nullptr ? item->icon : IsSecondSheet(this->page) ? TouchIcon::Back : TouchIcon::More;
 			StringID text = item != nullptr ? item->text : IsSecondSheet(this->page) ? STR_DOCK_BACK : STR_DOCK_MORE;
 			DrawIconAndText(tile.Shrink(TouchDp(2), 0), icon, GetString(text), grey ? TouchTheme::GREY : item == nullptr ? TouchTheme::ACCENT : TouchTheme::INK, grey ? TextColour::Grey : TextColour::Black, true);
@@ -423,6 +426,13 @@ static TouchSheetWindow *GetSheet()
 bool IsTouchSheetOpen()
 {
 	return GetSheet() != nullptr;
+}
+
+/** Whether something is on the open sheet. */
+bool HasTouchSheetItem(StringID text)
+{
+	const TouchSheetWindow *sheet = GetSheet();
+	return sheet != nullptr && std::ranges::any_of(GetSheetItems(sheet->page), [text](const SheetItem &item) { return item.text == text; });
 }
 
 /**
@@ -551,6 +561,8 @@ struct TouchDockWindow : Window {
 			Rect place = this->GetButton(i, buttons.size()).Shrink(TouchDp(1));
 			bool stop = button.icon == TouchIcon::Check;
 			if (button.active || stop) DrawTouchPanel(place, TouchDp(14), stop && !this->state.held ? TouchTheme::WARN : TouchTheme::ACCENT);
+			bool hint = (button.action == &ToggleSheet<SheetPage::Build> && HasFirstGameHint(FirstGameHint::BuildMenu)) || (button.icon == TouchIcon::Tips && HasFirstGameHint(FirstGameHint::Tips));
+			if (hint && !button.active) DrawTouchPanel(place, TouchDp(14), TouchTheme::HINT);
 			bool bright = button.active || stop;
 			DrawIconAndText(place, button.icon, button.label.empty() ? GetString(button.text) : button.label, bright ? TouchTheme::WHITE : TouchTheme::INK, bright ? TextColour::White : TextColour::Black, false);
 		}
@@ -618,6 +630,10 @@ void ShowTouchBar()
 int PositionTouchBar(Window *w)
 {
 	w->SetDirty();
+	if (w->window_number == FIRST_GAME_WINDOW) {
+		PositionFirstGameCard(w);
+		return w->left;
+	}
 	if (w->window_number == SHEET_WINDOW) {
 		w->ReInit();
 		static_cast<TouchSheetWindow *>(w)->Position();

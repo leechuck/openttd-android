@@ -19,6 +19,7 @@ struct TouchTheme {
 	static constexpr Colour INK{0x1B, 0x26, 0x30}; ///< Icons on panels, and dark panels.
 	static constexpr Colour ACCENT{0x12, 0x74, 0xD6}; ///< What is switched on.
 	static constexpr Colour WARN{0xD9, 0x5B, 0x1E}; ///< Puts something away.
+	static constexpr Colour HINT{0xF2, 0xB2, 0x2C}; ///< What the player should touch next.
 	static constexpr Colour WINDOW{0x22, 0x2D, 0x38}; ///< Background of windows.
 	static constexpr Colour BUTTON{0x39, 0x49, 0x58}; ///< Buttons in windows.
 	static constexpr Colour FIELD{0x17, 0x20, 0x29}; ///< Lists and texts in windows.

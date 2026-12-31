@@ -41,6 +41,8 @@
 
 #include "widgets/news_widget.h"
 
+#include "touch_dock.h"
+
 #include "table/strings.h"
 
 #include "safeguards.h"
@@ -754,6 +756,9 @@ static bool ReadyForNextNewsItem()
 {
 	/* On a phone the newspaper would cover the card or the tips the player is reading; the messages stay in the list. */
 	if (UsePhoneInterface() && (FindWindowByClass(WindowClass::TrainPlanner) != nullptr || FindWindowByClass(WindowClass::Trouble) != nullptr || FindWindowByClass(WindowClass::Advisor) != nullptr)) return false;
+
+	/* A new window would take the focus, and with that close the menu the player has just opened. */
+	if (IsTouchSheetOpen()) return false;
 
 	if (_forced_news == std::end(_news) && _current_news == std::end(_news)) return true;
 

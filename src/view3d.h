@@ -34,18 +34,91 @@ struct Vec3 {
 /** 4x4 matrix, stored by column as OpenGL wants it. */
 using Mat4 = std::array<float, 16>;
 
+/** Seasonal weights for temperate and arctic vegetation. Month zero is January. */
+struct Season3D {
+	float blossom = 0, summer = 0, autumn = 0, bare = 0;
+
+	static Season3D At(float month)
+	{
+		auto rise = [month](float start, float end) {
+			float f = std::clamp((month-start)/(end-start), 0.f, 1.f);
+			return f*f*(3-2*f);
+		};
+		return {
+			rise(2.0f,3.2f)*(1-rise(3.9f,5.3f)),
+			rise(3.9f,5.3f)*(1-rise(7.5f,9.0f)),
+			rise(7.5f,9.0f)*(1-rise(10.2f,11.6f)),
+			1-rise(1.3f,3.1f)+rise(9.7f,11.5f)
+		};
+	}
+};
+
+/** Local rendering choices. Never change the simulation clock or map climate. */
+struct Scenery3D {
+	enum class Season : uint8_t { Automatic, Spring, Summer, Autumn, Winter };
+	enum class Time : uint8_t { Automatic, Sunrise, Day, Sunset, Night };
+	enum class Weather : uint8_t { Automatic, Clear, Cloudy, Mist, Rain, Snow };
+
+	Season season = Season::Automatic;
+	Time time = Time::Automatic;
+	Weather weather = Weather::Automatic;
+
+	float Month(float calendar_month) const
+	{
+		switch (this->season) {
+			case Season::Spring: return 3.5f;
+			case Season::Summer: return 6.5f;
+			case Season::Autumn: return 9.5f;
+			case Season::Winter: return 0.f;
+			default: return calendar_month;
+		}
+	}
+
+	float Phase(float clock_phase) const
+	{
+		// Noon is zero. Sunrise and sunset have opposite sun directions.
+		switch (this->time) {
+			case Time::Sunrise: return 0.764f;
+			case Time::Day: return 0.1f;
+			case Time::Sunset: return 0.236f;
+			case Time::Night: return 0.5f;
+			default: return clock_phase;
+		}
+	}
+
+	struct Conditions {
+		float cloud, shower, mist, winter, wet;
+	};
+
+	Conditions Resolve(Conditions automatic) const
+	{
+		switch (this->weather) {
+			case Weather::Clear: return {0, 0, 0, automatic.winter, 0};
+			case Weather::Cloudy: return {1, 0, 0, automatic.winter, 0};
+			case Weather::Mist: return {0.4f, 0, 1, automatic.winter, 0};
+			case Weather::Rain: return {1, 1, 0, 0, 1};
+			case Weather::Snow: return {0.85f, 1, 0, 1, 0};
+			default: return automatic;
+		}
+	}
+};
+
 /** The camera; it looks at a point on the map from some distance. */
 struct Camera3D {
 	static constexpr float MIN_DISTANCE = 9; ///< Closest distance to the map.
+	static constexpr float MIN_DISTANCE_DETAILED = 4.5f; ///< The same with the detailed look, where there is more to see.
 	static constexpr float MAX_DISTANCE = 95; ///< Furthest distance to the map.
 
 	Vec3 target;                ///< What is in the middle of the screen.
 	float distance = 34;        ///< Distance to the target.
+	float min_distance = MIN_DISTANCE; ///< Closest distance with the look that is used.
 	float yaw = 0.7853982f;     ///< Direction in which the camera is, seen from the target; the default is that of the 2D view.
 	int width = 1, height = 1;  ///< Size of the screen in pixels.
 
 	float Tilt() const;
 	float HalfHeight() const;
+	float NearPlane() const { return this->distance * 0.12f; }
+	float FarPlane() const { return this->distance * 5 + 60; }
 	Vec3 Eye() const;
 	Vec3 Ray(float x, float y) const;
 	Mat4 ViewProjection() const;
@@ -65,6 +138,24 @@ enum class Material3D : uint8_t {
 	Building = 5, ///< Flat when highlighting the tracks.
 	Vehicle = 6,  ///< Something that drives, sails or flies.
 	Overlay = 7,  ///< Colour laid over the map; may be transparent.
+	/* These are only for the detailed look. */
+	Ballast = 8,  ///< Crushed stone under railway sleepers.
+	Steam = 9,    ///< Camera-facing translucent steam puff.
+	Steel = 10,   ///< Polished rail head.
+	Timber = 11,  ///< Weathered sleepers.
+	Pane = 12,    ///< Train glazing.
+	WindowGlass = 13, ///< Glazing that fades with buildings.
+	Leaves = 14,  ///< Cutout sprays at the edges of a crown.
+	GrassSpray = 15, ///< Tufts of meadow grass.
+	Rock = 16, ///< Weathered stone with mineral seams.
+	Fleece = 17, ///< Wool on grazing sheep.
+	Lantern = 20, ///< Glass of an outdoor lamp.
+	Canopy = 22, ///< Deciduous crown with a seasonal colour code in alpha.
+	LeafSpray = 23, ///< Deciduous cutout foliage.
+	Wildflower = 24, ///< Meadow bloom with a flowering threshold in alpha.
+	Halo = 21, ///< Soft camera-facing glow.
+	River = 19,   ///< Moving river surface. RGB encodes flow and depth.
+	Masonry = 18, ///< Coursed retaining walls and bridge piers.
 };
 
 /** Colour of a surface. */
@@ -96,7 +187,7 @@ static constexpr uint CHUNK3D_SIZE = 16; ///< Tiles along the side of a piece of
 
 /** Name to be shown on the map. */
 struct Label3D {
-	enum class Type : uint8_t { Town, Station, Waypoint, Sign, TrainTrouble, StationTrouble };
+	enum class Type : uint8_t { Town, Station, Waypoint, Sign, TrainTrouble, StationTrouble, Hint };
 
 	Type type;
 	uint32_t id;
@@ -110,6 +201,10 @@ struct Label3D {
 /** Everything about the 3D view. */
 struct View3DState {
 	bool available = false;     ///< Whether the video driver can draw it.
+	bool detailed = false;      ///< Whether the detailed look is used.
+	bool high_detail = false;   ///< Whether that has all effects.
+	bool depth_of_field = true; ///< Whether what is far from the middle is blurred a little then.
+	Scenery3D scenery;          ///< What season, time and weather to show, with the detailed look.
 	bool highlight = false;     ///< Whether tracks are highlighted.
 	float fade = 0;             ///< How far the scenery is faded out for that.
 	Camera3D camera;
@@ -145,6 +240,36 @@ void BuildSelection3D(const Vec3 &origin, int radius, Mesh3D &mesh);
 void BuildSurroundings3D(const Vec3 &origin, Mesh3D &mesh);
 void ResetMeshes3D();
 Vec3 GetVehiclePosition3D(const Vehicle *v);
+
+/** What draws the detailed look. */
+namespace Detailed3D {
+static constexpr float BRIDGE_INSET_3D = 0.08f; ///< Distance from the tile edge to the bridge deck.
+
+/** Map-space locations for decorative animation, rebuilt with their chunk. */
+struct Activity3D {
+	enum class Kind { Pavement, Platform, Waiting, Chimney, Lamp, Pasture, Traffic, Points, Deciduous, FloweringTree };
+	Kind kind;
+	Vec3 point;
+	uint32_t seed;
+	bool along_x;
+};
+
+/** Renderer-local position and optional direction of a train headlight. */
+struct Light3D {
+	Vec3 position;
+	float heading; ///< Radians, or 10 for an omnidirectional lamp.
+};
+
+void DrawBirds3D(const Vec3 &origin, Mesh3D &mesh);
+void DrawActivity3D(const std::vector<Activity3D> &activity, const Vec3 &origin, Mesh3D &mesh, Mesh3D &steam, const Season3D &season = {});
+void BuildChunk3D(uint cx, uint cy, bool detailed, Mesh3D &mesh, Mesh3D &lines, std::vector<Activity3D> &activity);
+void BuildVehicles3D(const Vec3 &origin, float radius, float dt, Mesh3D &mesh, Mesh3D &occupied, Mesh3D &steam, std::vector<Light3D> &lights);
+void BuildHalos3D(const std::vector<Light3D> &lights, Vec3 eye, Mesh3D &steam);
+void BuildSelection3D(const Vec3 &origin, int radius, Mesh3D &mesh);
+void BuildSurroundings3D(const Vec3 &origin, Mesh3D &mesh);
+void ResetMeshes3D();
+Vec3 GetVehiclePosition3D(const Vehicle *v);
+}
 
 /* What the viewport code knows, in viewport.cpp. */
 /** Something the game would draw on a tile, with the box it fills. */

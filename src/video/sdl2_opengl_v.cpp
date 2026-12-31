@@ -56,6 +56,10 @@ static OGLProc GetOGLProcAddressCallback(const char *proc)
 
 bool VideoDriver_SDL_OpenGL::CreateMainWindow(uint w, uint h, uint flags)
 {
+	/* Keep the attributes the window was made with. On Android the surface is made again with them when
+	 * the app returns; asking for smooth edges then would leave the screen black where they are not supported. */
+	if (this->sdl_window != nullptr) return true;
+
 	/* These must be set before creating the window. On Android the surface of the window is made again whenever
 	 * the app returns from the background, using the attributes of that moment. If those differ from the ones
 	 * the window and thus the context were created with, the context cannot be used with the new surface. */

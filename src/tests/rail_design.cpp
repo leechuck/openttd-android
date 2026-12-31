@@ -44,7 +44,8 @@ static std::set<Position> Explore(const RailDesign &design, Position start, bool
 		seen.insert(cur.first);
 
 		auto [dx, dy] = OFFSET[to_underlying(dir)];
-		const RailDesignTile *next = design.Find(x + dx, y + dy);
+		const RailDesignTile *here = design.Find(x, y);
+		const RailDesignTile *next = here != nullptr ? design.FindNext(*here, dir) : design.Find(x + dx, y + dy);
 		if (next == nullptr || next->depot != DiagDirection::Invalid) continue;
 
 		TrackdirBits options = DiagdirReachesTrackdirs(dir) & TrackBitsToTrackdirBits(next->tracks);
@@ -104,20 +105,21 @@ TEST_CASE("RailDesign - tracks connect, and signals are possible")
 
 			for (DiagDirection side : {DiagDirection::NE, DiagDirection::SE, DiagDirection::SW, DiagDirection::NW}) {
 				if (!t.tracks.Any(DiagdirReachesTracks(ReverseDiagDir(side)))) continue;
-				auto [dx, dy] = OFFSET[to_underlying(side)];
-				const RailDesignTile *n = design.Find(t.x + dx, t.y + dy);
+				const RailDesignTile *n = design.FindNext(t, side);
 				if (n == nullptr) {
 					if (!t.platform) loose++;
 				} else if (n->depot != DiagDirection::Invalid) {
 					REQUIRE(n->depot == ReverseDiagDir(side));
 				} else {
 					REQUIRE(n->tracks.Any(DiagdirReachesTracks(side)));
+					/* Nothing runs into the side of a bridge. */
+					if (n->bridge != DiagDirection::Invalid) REQUIRE(DiagDirToAxis(side) == DiagDirToAxis(n->bridge));
 				}
 			}
 		}
 		REQUIRE(loose == design.ports.size());
 
-		static constexpr size_t expected[] = {2, 2, 2, 4, 2, 6, 2, 2};
+		static constexpr size_t expected[] = {2, 2, 2, 4, 2, 6, 2, 2, 2, 2, 2, 2, 2, 2, 2, 4};
 		REQUIRE(design.ports.size() == expected[to_underlying(spec.type)]);
 	}
 }
@@ -125,7 +127,7 @@ TEST_CASE("RailDesign - tracks connect, and signals are possible")
 TEST_CASE("RailDesign - platforms form one rectangle of the wanted size")
 {
 	for (const RailDesignSpec &spec : GetSpecs()) {
-		if (!spec.HasTracks()) continue;
+		if (!spec.IsStation()) continue;
 		CAPTURE(to_underlying(spec.type), spec.tracks, spec.length, spec.rotation, spec.flipped);
 		RailDesign design = GetRailDesign(spec);
 		int x1 = INT_MAX, y1 = INT_MAX, x2 = 0, y2 = 0, count = 0;
@@ -135,7 +137,7 @@ TEST_CASE("RailDesign - platforms form one rectangle of the wanted size")
 			x2 = std::max(x2, t.x); y2 = std::max(y2, t.y);
 			count++;
 		}
-		int tracks = spec.tracks * (spec.type == RailDesignType::DriveThrough ? 2 : 1);
+		int tracks = spec.GetTracks() * (spec.type == RailDesignType::DriveThrough ? 2 : 1);
 		REQUIRE(count == tracks * spec.length);
 		REQUIRE((x2 - x1 + 1) * (y2 - y1 + 1) == count);
 		REQUIRE((spec.rotation % 2 == 0 ? x2 - x1 : y2 - y1) + 1 == spec.length);
@@ -145,7 +147,7 @@ TEST_CASE("RailDesign - platforms form one rectangle of the wanted size")
 TEST_CASE("RailDesign - trains reach the platforms and get away again")
 {
 	for (const RailDesignSpec &spec : GetSpecs()) {
-		if (!spec.HasTracks()) continue;
+		if (!spec.IsStation()) continue;
 		CAPTURE(to_underlying(spec.type), spec.tracks, spec.length, spec.rotation, spec.flipped);
 		RailDesign design = GetRailDesign(spec);
 
@@ -159,7 +161,7 @@ TEST_CASE("RailDesign - trains reach the platforms and get away again")
 				if (t != nullptr && t->platform) platforms.emplace(x, y);
 			}
 			/* Each entrance leads to all platforms of its direction. */
-			REQUIRE(platforms.size() == static_cast<size_t>(spec.tracks * spec.length));
+			REQUIRE(platforms.size() == static_cast<size_t>(spec.GetTracks() * spec.length));
 			reached.insert(platforms.begin(), platforms.end());
 		}
 
@@ -233,4 +235,87 @@ TEST_CASE("RailDesign - the junction connects all directions")
 			REQUIRE(exits == 2);
 		}
 	}
+}
+
+TEST_CASE("RailDesign - a line can end at a station")
+{
+	for (const RailDesignSpec &spec : GetSpecs()) {
+		if (!spec.IsRouteEnd()) continue;
+		CAPTURE(to_underlying(spec.type), spec.tracks, spec.length, spec.rotation, spec.flipped);
+		RailDesign design = GetRailDesign(spec);
+		REQUIRE(design.ports.size() == 2);
+		REQUIRE(design.ports[0].entrance != design.ports[1].entrance);
+		REQUIRE(design.ports[0].exit != design.ports[1].exit);
+		REQUIRE(design.ports[0].entrance != design.ports[0].exit);
+		for (const RailDesignPort &port : design.ports) REQUIRE(design.GetPlatformDistance(port) >= 2);
+	}
+}
+
+TEST_CASE("RailDesign - bridges only go over track that crosses them")
+{
+	size_t bridges = 0;
+	for (const RailDesignSpec &spec : GetSpecs()) {
+		CAPTURE(to_underlying(spec.type), spec.tracks, spec.length, spec.rotation, spec.flipped);
+		RailDesign design = GetRailDesign(spec);
+		size_t ends = std::ranges::count_if(design.tiles, [](const RailDesignTile &t) { return t.bridge != DiagDirection::Invalid; });
+		REQUIRE(ends == 2 * design.bridges.size());
+		for (const RailDesignBridge &b : design.bridges) {
+			bridges++;
+			REQUIRE(b.GetLength() == (spec.IsFixed() ? 2 : 1));
+			const bool along_x = b.y1 == b.y2;
+			const RailDesignTile *end = design.Find(b.x1, b.y1);
+			REQUIRE(end->tracks.Count() == 1);
+			REQUIRE(end->signals.empty());
+			for (int i = 1; i <= static_cast<int>(b.GetLength()); i++) {
+				const RailDesignTile *under = design.Find(b.x1 + (along_x ? i : 0), b.y1 + (along_x ? 0 : i));
+				REQUIRE(under != nullptr);
+				REQUIRE(under->bridge == DiagDirection::Invalid);
+				REQUIRE(under->signals.empty());
+				REQUIRE(!under->platform);
+				REQUIRE(!under->tracks.Test(along_x ? Track::X : Track::Y));
+				if (!spec.IsFixed()) REQUIRE(under->tracks == TrackBits{along_x ? Track::Y : Track::X});
+			}
+		}
+	}
+	REQUIRE(bridges > 0);
+}
+
+TEST_CASE("RailDesign - every platform of the largest stations leads to every exit")
+{
+	for (RailDesignType type : {RailDesignType::GiantTerminus, RailDesignType::CompactTerminus, RailDesignType::TwoWayRoRo}) {
+		RailDesignSpec spec{type, 3, 4, 0, false};
+		REQUIRE(spec.GetTracks() == 12);
+		REQUIRE(!spec.HasTracks());
+		REQUIRE(!spec.ChangeTracks(1));
+		RailDesign design = GetRailDesign(spec);
+		REQUIRE(design.ports.size() == (type == RailDesignType::TwoWayRoRo ? 4 : 2));
+		for (const RailDesignPort &port : design.ports) {
+			if (!port.exit) continue;
+			/* Every platform can be left by each of the exits. */
+			for (const RailDesignTile &t : design.tiles) {
+				if (!t.platform) continue;
+				bool leaves = false;
+				for (Trackdir td : TrackBitsToTrackdirBits(t.tracks)) {
+					leaves |= Explore(design, {t.x, t.y, TrackdirToExitdir(td)}, false).contains({port.x, port.y, port.side});
+				}
+				REQUIRE(leaves);
+			}
+		}
+	}
+}
+
+TEST_CASE("RailDesign - number of platforms")
+{
+	RailDesignSpec spec{RailDesignType::LargeTerminus, 5, 4, 0, false};
+	REQUIRE(spec.GetTracks() == 6);
+	REQUIRE(spec.ChangeTracks(1));
+	REQUIRE(spec.tracks == 8);
+	REQUIRE(!spec.ChangeTracks(1));
+	spec.type = RailDesignType::TerminusBridge;
+	REQUIRE(spec.GetTracks() == 2);
+	REQUIRE(!spec.ChangeTracks(-1));
+	spec = {RailDesignType::RoRo, 1, 4, 0, false};
+	REQUIRE(!spec.ChangeTracks(-1));
+	REQUIRE(spec.ChangeTracks(1));
+	REQUIRE(spec.tracks == 2);
 }

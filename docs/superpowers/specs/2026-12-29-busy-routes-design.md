@@ -71,7 +71,7 @@ back. A change is planned again at once, with the new price and number of trains
 |---|---|---|
 | Signals | path signals one-way, path signals both ways, block signals; light or semaphore | one-way path signals, light |
 | Distance between signals | automatic, or 2 to 20 tiles | automatic: the length of a train |
-| Overtaking | not yet (task 7); passing places are a choice of track on the card | none |
+| Overtaking | left out, see the results of task 7 in the plan; passing places are a choice of track on the card | none |
 | Passing places | automatic, or 1 to 6 | automatic: from the number of trains |
 | Tracks beside each other | free to deviate, close together | free to deviate |
 | Platforms | automatic, or 2 to 4 (length: not yet) | automatic: from the trains and their loading time |
@@ -118,6 +118,8 @@ of others. Roads are crossed on the level, or by bridge when there are many trai
   the smallest counts.
 - **Overtaking is the uncertain part.** The game lets a train choose a lane only at a switch, and only sees whether a lane is occupied. This is tried
   first in a small experiment. If fast trains do not really gain time, it is left out, and the player is told why.
+  Result (2026-12-30): fast trains gain a lot where they share a line with slow ones and the second lane is at least 40 to 60 tiles long. On a new
+  line all trains are equally fast, and gain nothing. So neither overtaking nor three tracks are in *New route*. It could become an offer for a line that is there.
 - Building uses the regular commands and the existing queue, so unmodified servers keep working. *Find a way around*, *Keep* and *Remove* work as before.
 
 ## Approaches
