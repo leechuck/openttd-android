@@ -647,8 +647,15 @@ void CocoaDialog(std::string_view title, std::string_view message, std::string_v
 /**
  * Internal handler of mouse buttons.
  */
-- (void)internalMouseButtonEvent
+- (void)internalMouseButtonEvent:(NSEvent *)event
 {
+	/* A click can arrive without a preceding mouseMoved. Use the actual
+	 * button position for placement, except during relative scrolling. */
+	if (!_cursor.fix_at) {
+		NSPoint pt = [ self mousePositionFromEvent:event ];
+		_cursor.UpdateCursorPosition(pt.x, pt.y);
+	}
+
 	bool cur_fix = _cursor.fix_at;
 	HandleMouseEvents();
 
@@ -699,7 +706,7 @@ void CocoaDialog(std::string_view title, std::string_view message, std::string_v
 		[ self rightMouseDown:event ];
 	} else {
 		_left_button_down = true;
-		[ self internalMouseButtonEvent ];
+		[ self internalMouseButtonEvent:event ];
 	}
 }
 
@@ -715,7 +722,7 @@ void CocoaDialog(std::string_view title, std::string_view message, std::string_v
 	} else {
 		_left_button_down = false;
 		_left_button_clicked = false;
-		[ self internalMouseButtonEvent ];
+		[ self internalMouseButtonEvent:event ];
 	}
 }
 
@@ -736,7 +743,7 @@ void CocoaDialog(std::string_view title, std::string_view message, std::string_v
 {
 	_right_button_down = true;
 	_right_button_clicked = true;
-	[ self internalMouseButtonEvent ];
+	[ self internalMouseButtonEvent:event ];
 }
 
 /**
@@ -746,7 +753,7 @@ void CocoaDialog(std::string_view title, std::string_view message, std::string_v
 - (void)rightMouseUp:(NSEvent *)event
 {
 	_right_button_down = false;
-	[ self internalMouseButtonEvent ];
+	[ self internalMouseButtonEvent:event ];
 }
 
 /**

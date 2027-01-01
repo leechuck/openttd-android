@@ -8,7 +8,10 @@
 /** @file view3d.cpp The main map drawn in 3D: the camera, and finding out what is where on the screen. */
 
 #include "stdafx.h"
+#include "blitter/factory.hpp"
 #include "view3d.h"
+#include "bridge_map.h"
+#include "tunnelbridge_map.h"
 #include "company_func.h"
 #include "landscape.h"
 #include "openttd.h"
@@ -157,7 +160,7 @@ static Vec3 GetShownPosition(const Vehicle *v)
 /** Whether the map in this viewport is drawn in 3D. */
 bool IsView3D(const Viewport &vp)
 {
-	if (!_view3d.available || !_settings_client.gui.map_3d) return false;
+	if (!_view3d.available || !_settings_client.gui.map_3d || BlitterFactory::GetCurrentBlitter()->GetScreenDepth() != 32) return false;
 	if (_game_mode != GameMode::Normal && _game_mode != GameMode::Menu && _game_mode != GameMode::Editor) return false;
 	const Window *w = GetMainWindow();
 	return w != nullptr && w->viewport.get() == &vp;
@@ -332,11 +335,32 @@ Point View3DScreenToMap(int x, int y, bool clamp_to_map)
 	Vec3 dir = c.Ray(x, y);
 	int max_x = Map::MaxX() * TILE_SIZE - 1;
 	int max_y = Map::MaxY() * TILE_SIZE - 1;
+	const float stride = c.distance / 400;
+	float step = stride;
+	TileIndex last_bridge = INVALID_TILE;
+	float deck = 0;
 	auto height = [&](const Vec3 &p) {
-		return GetSlopePixelZ(Clamp(static_cast<int>(p.x * UNITS), 0, max_x), Clamp(static_cast<int>(p.y * UNITS), 0, max_y)) / UNITS;
+		int px = Clamp(static_cast<int>(p.x * UNITS), 0, max_x);
+		int py = Clamp(static_cast<int>(p.y * UNITS), 0, max_y);
+		TileIndex tile = TileVirtXY(px, py);
+		if (IsBridgeAbove(tile) || IsBridgeTile(tile)) {
+			bool middle = IsBridgeAbove(tile);
+			Axis axis = middle ? GetBridgeAxis(tile) : DiagDirToAxis(GetTunnelBridgeDirection(tile));
+			float side = axis == Axis::X ? p.y - TileY(tile) : p.x - TileX(tile);
+			if (side >= BRIDGE_INSET_3D && side <= 1 - BRIDGE_INSET_3D) {
+				if (!middle) return GetSlopePixelZ(px, py, true) / UNITS;
+				/* Only intercept rays crossing the deck from above. Keep the
+				 * ground selectable through the space under a high bridge. */
+				if (last_bridge != tile) {
+					last_bridge = tile;
+					deck = GetBridgePixelHeight(GetSouthernBridgeEnd(tile)) / UNITS;
+				}
+				if (p.z >= deck - stride) return deck;
+			}
+		}
+		return GetSlopePixelZ(px, py) / UNITS;
 	};
 
-	float step = c.distance / 400;
 	float travelled = 0;
 	float limit = c.distance * 5;
 	while (height(pos) < pos.z) {

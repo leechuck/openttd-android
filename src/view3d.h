@@ -183,6 +183,7 @@ static_assert(sizeof(Vertex3D) == 16);
 /** A bunch of quads; every four vertices are one. */
 using Mesh3D = std::vector<Vertex3D>;
 
+static constexpr float BRIDGE_INSET_3D = 0.08f; ///< Distance from the tile edge to the bridge deck.
 static constexpr uint CHUNK3D_SIZE = 16; ///< Tiles along the side of a piece of the map that is built at once.
 
 /** Name to be shown on the map. */

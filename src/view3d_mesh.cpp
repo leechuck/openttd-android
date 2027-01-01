@@ -2095,7 +2095,7 @@ private:
 	/** Piece of bridge from the northern to the southern side of the tile. */
 	void BridgeDeck(Axis axis, float z0, float z1, TileIndex end, BridgeType type)
 	{
-		static constexpr float A = 0.08f, B = 0.92f, T = 0.09f;
+		static constexpr float A = BRIDGE_INSET_3D, B = 1 - A, T = 0.09f;
 		static constexpr std::array<Colour3D, 5> colours{0xB0543C, 0x6F7F88, 0xC9C4B6, 0x8C5A3C, 0x5E7F9A};
 		Colour3D c = type == 0 ? Colour3D{0x9A7048} : colours[type % colours.size()];
 		auto p = [&](float a, float side, float dz) {
@@ -2447,7 +2447,10 @@ void BuildVehicles3D(const Vec3 &origin, float radius, float dt, Mesh3D &mesh, M
 			int fx = static_cast<int>(v->x_pos + std::cos(angle) * reach), fy = static_cast<int>(v->y_pos + std::sin(angle) * reach);
 			int bx = static_cast<int>(v->x_pos - std::cos(angle) * reach), by = static_cast<int>(v->y_pos - std::sin(angle) * reach);
 			TileIndex tile = TileVirtXY(v->x_pos, v->y_pos);
-			if (IsValidTile(tile) && !IsTileType(tile, TileType::TunnelBridge) && TileVirtXY(fx, fy) == tile && TileVirtXY(bx, by) == tile) {
+			/* Vehicles on a span follow its level deck, not the terrain
+			 * underneath. Bridge ramps use the ground vehicle slope. */
+			if (IsValidTile(tile) && !IsTunnelTile(tile) && (!IsBridgeAbove(tile) || v->tile == tile) &&
+					TileVirtXY(fx, fy) == tile && TileVirtXY(bx, by) == tile) {
 				int rise = GetSlopePixelZ(fx, fy, true) - GetSlopePixelZ(bx, by, true);
 				s.pitch = Clamp(rise / (2 * reach), -0.5f, 0.5f);
 			}
