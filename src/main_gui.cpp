@@ -438,7 +438,7 @@ struct MainWindow : Window
 		if (IsView3D(*this->viewport)) {
 			const float x = this->viewport->width * 0.5f;
 			const float y = this->viewport->height * 0.5f;
-			if (_shift_pressed) {
+			if (_shift_pressed && !_touch.estimate) {
 				View3DTwist(1.0f, delta.x * 0.008f, x, y);
 			} else {
 				View3DPan(x, y, x - delta.x, y - delta.y);
